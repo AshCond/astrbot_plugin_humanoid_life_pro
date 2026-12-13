@@ -97,8 +97,8 @@ SETTING_GROUPS: Tuple[Tuple[str, str, Tuple[str, ...], str], ...] = (
     (
         "self",
         "自我模型与 CCB",
-        ("self", "ccb", "prompt", "inject"),
-        "她的自我认知注入与成人向模块（CCB 默认关，开了才生效）。",
+        ("self", "ccb", "intimate", "master", "prompt", "inject"),
+        "她的自我认知注入、成人向模块与认主（CCB / 场内推进 / 认主都默认关，开了才生效）。",
     ),
     (
         "weather",

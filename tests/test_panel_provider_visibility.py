@@ -56,7 +56,7 @@ class SchemaVisibilityTest(unittest.TestCase):
             self.assertIn(SCHEMA[key].get("type"), ("int", "float"), key)
 
     def test_schema_still_complete(self):
-        self.assertEqual(len([k for k, v in SCHEMA.items() if isinstance(v, dict)]), 163)
+        self.assertEqual(len([k for k, v in SCHEMA.items() if isinstance(v, dict)]), 188)
 
 
 class _Provider:

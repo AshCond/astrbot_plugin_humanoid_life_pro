@@ -9,7 +9,7 @@ desc: |
   本版与市场版是同一个插件的两半：插件 ID 不同（本版 astrbot_plugin_humanoid_pro），但数据目录与市场版共用（`plugin_data/humanoid_core/`），从市场版换过来或换回去时身体、情绪、关系、日程直接接上；4.3.2 及更早的 Pro 版数据在 `plugin_data/humanoid_pro/`，首次启动自动迁移。请只安装一个，不要同时启用。市场版仓库：https://github.com/naliling/humanoid_core_plugin （插件 ID astrbot_plugin_humanoid_core）。之所以分成两版：市场版面向公开分发、按插件市场的展示规范收敛措辞，Pro 版面向自行部署、保留完整表达，两个目标无法在同一个包里同时成立；两版独立维护、各自递增版本，状态机与安全判定共用同一套代码。
 
   亲密场景默认关闭，需要时再开。长期记忆仍由专门的记忆插件负责。
-version: 4.3.23
+version: 4.4.1
 author: 娜莉灵
 repo: https://github.com/naliling/humanoid_core_pro
 astrbot_version: ">4.27.5"
@@ -39,4 +39,4 @@ views:
     target: plugin_page
     title: 拟人核心 Pro 面板
     description: 十一个页签：此刻、一天、心事、自我、目标、记忆、自由台、关系、角色、设置、诊断；关系按她真正的用户档案列出（可搜索分页）、设置可恢复默认；写入默认开启，改完即时生效，全量数据可导出
-    version: 11
+    version: 12

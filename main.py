@@ -60,6 +60,7 @@ from .humanoid.clock import Clock
 from .humanoid.input_state import InputStateNotifier
 from .humanoid.sibling_chat import SiblingChatGuard
 from .humanoid import memory_link
+from .humanoid.services import master_aware as _master
 from .humanoid.datadir import adopt_legacy_data
 from .humanoid.panel_api import PanelApi
 from .humanoid.text_utils import is_placeholder
@@ -3834,10 +3835,21 @@ class HumanoidCore(Star):
                 panel_note = self._panel_note_block(core)
             except Exception:
                 panel_note = ""
+            # ─── 认主：这一轮的发送者是谁（源自 astrbot_plugin_master_aware）───
+            # AstrBot 的模型看不到发送者 QQ，人设里写「主人是 xxx」只让它知道
+            # 「存在一个主人」，不知道眼前这个人是不是。这一块回答那一个是非题：
+            # 是主人就给身份与记忆，不是主人就每轮都给一句「ta 不是你的主人」——
+            # 以前只在冒充/被问时才注入，于是普通聊天里模型就按人设把对方当主人。
+            master_note = ""
+            try:
+                master_note = self._master_aware_block(event, core, user_id, said, is_group)
+            except Exception as exc:
+                logger.debug(f"{LOG_PREFIX} 认主注入失败，本轮跳过: {exc}")
+                master_note = ""
             blocks = [
                 block
                 for block in (state_note, injection, closing_note, evidence_note,
-                              psyche_note, psyche_urge, self_note, panel_note)
+                              psyche_note, psyche_urge, self_note, panel_note, master_note)
                 if block
             ]
             if blocks:
@@ -3877,6 +3889,57 @@ class HumanoidCore(Star):
             logger.warning(f"{LOG_PREFIX} 注入失败: {e}")
 
 
+
+    def _master_aware_block(self, event, core, user_id: str, text: str, is_group: bool) -> str:
+        """本轮的身份说明块（认主）。空串表示这一层没开或判不出来。
+
+        只在「名单非空且发送者 ID 是纯数字」时才工作：事件来源里有些 ID 是 hash
+        或平台内部 id，拿去比对永远对不上，强行注入只会给出一句错的身份断言。
+        记忆条目借用 core 的 user-state 存储（`master_memory`），不另建文件——
+        一个插件的数据不该散落在两个位置。
+        """
+        cfg = self._config
+        if not bool(getattr(cfg, "master_enabled", False)):
+            return ""
+        masters = _master.normalize_masters(getattr(cfg, "master_qq", ()))
+        if not masters:
+            return ""
+        sender = str(user_id or "").strip()
+        if not sender or not sender.isdigit():
+            return ""
+        now = time.time()
+        try:
+            state = core._scope.user_state("__master_aware__")  # noqa: SLF001
+        except Exception:
+            state = None
+        if not isinstance(state, dict):
+            state = {}
+        try:
+            memories = state.get("master_memory")
+            if not isinstance(memories, list):
+                memories = []
+        except Exception:
+            memories = []
+        if sender in masters:
+            picked = _master.pick_memory(text, memories)
+            return _master.build_master_block(
+                qq=sender, state=state, config=cfg, text=text, now=now, memory_pick=picked
+            )
+        mentions = any(m in text for m in masters)
+        _branch, block = _master.build_non_master_block(
+            qq=sender, masters=masters, config=cfg, text=text,
+            state=state, now=now, mentions_master=mentions,
+        )
+        # 群里被问「主人是谁 / 我是谁」时，@ 由发送钩子拼，这里只留个标记。
+        target = _master.mention_target_qq(
+            branch=_branch, masters=masters, is_group=is_group, config=cfg
+        )
+        if target:
+            try:
+                setattr(event, "_master_mention_qq", target)
+            except Exception:
+                pass
+        return block
 
     # -------------------- LLM 响应钩子 --------------------
 

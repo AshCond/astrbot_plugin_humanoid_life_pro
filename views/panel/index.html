@@ -1830,7 +1830,33 @@ async function renderSettings(force) {
       + "<button class=\"btn ghost\" data-act=\"set_reset_group\" data-group=\"" + esc(g.id) + "\">整组恢复默认</button></div>"
       + rows + "</div></details>";
   }).join("");
-  page.innerHTML = head + (shown ? body : "<div class=\"empty\">没有匹配的配置项。清掉搜索词，或点「看全部项」。</div>");
+  // 紧凑卡片：把场内推进那 5 项从「自我与成人向」组里单独拎出来。
+  // 它们在设置页里属于一个四十多项的大组，折叠着要点开再往下找——
+  // 而这一组是「想不想用、怎么用」的直接开关，值钱程度和「间隔多少秒」不是一个量级。
+  const allItems = [];
+  groups.forEach(function (g) { (g.items || []).forEach(function (it) { allItems.push(it); }); });
+  const byKey = {};
+  allItems.forEach(function (it) { byKey[it.key] = it; });
+  const intimateItems = allItems.filter(function (it) { return String(it.key).indexOf("intimate_") === 0; });
+  const intimateCard = intimateItems.length ? [
+    "<div class=\"card\" style=\"margin-bottom:12px\">",
+    "<div style=\"display:flex;gap:10px;align-items:baseline;justify-content:space-between;flex-wrap:wrap\">",
+    "<b>场内推进</b><span class=\"hint\">场景内累积兴奋度、判定谁先到、消耗体力、按敏感偏好反应</span></div>",
+    "<div class=\"hint\" style=\"margin:4px 0 8px\">需要「亲密场景模拟（ccb）」同时开启才生效；只给定性档位，不暴露百分数。</div>",
+    "<div class=\"rows\">" + intimateItems.map(rowHtml).join("") + "</div></div>",
+  ].join("") : "";
+  // 认主开了但名单空：这一层唯一的输入就是名单，空着等于整项不工作，
+  // 而界面上它只是个「开着的开关」——不提示的话只能靠读文档才发现。
+  const masterEnabled = !!(byKey["master_enabled"] && byKey["master_enabled"].value);
+  const masterRaw = byKey["master_qq"] ? byKey["master_qq"].value : null;
+  const masterList = Array.isArray(masterRaw) ? masterRaw : (masterRaw ? String(masterRaw).split(/[,，、\s]+/).filter(Boolean) : []);
+  const masterNotice = (masterEnabled && !masterList.length) ? [
+    "<div class=\"card\" style=\"margin-bottom:12px;border-color:#c9a227\">",
+    "<b>认主已开启，但主人名单是空的</b>",
+    "<div class=\"hint\" style=\"margin-top:4px\">名单是这一层唯一的输入：空着时不会注入任何身份说明，等于整项没开。",
+    "在下面「自我与成人向」组里填 <span class=\"mono\">master_qq</span>（一行一个纯数字 ID），或直接在本卡片下方搜索框里搜 master_qq。</div></div>",
+  ].join("") : "";
+  page.innerHTML = head + intimateCard + masterNotice + (shown ? body : "<div class=\"empty\">没有匹配的配置项。清掉搜索词，或点「看全部项」。</div>");
 }
 
 function isDirty(it) {
