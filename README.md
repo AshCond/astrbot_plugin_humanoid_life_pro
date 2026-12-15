@@ -11,7 +11,7 @@
 
 > **这是完整表达版（Pro）。** 与市场版共用一个数据目录，两版只装一个、随时互换不丢数据。
 > 差别只在表达层：亲密场景与余韵保留完整描述，不做隐晦化；状态机、门槛、触发条件、群聊分级与安全判定两边完全一致。
-> 市场版仓库：[humanoid_core_plugin](https://github.com/naliling/humanoid_core_plugin)（插件 ID `astrbot_plugin_humanoid_core`）
+> 市场版仓库：[astrbot_plugin_humanoid_core](https://github.com/naliling/astrbot_plugin_humanoid_core)（插件 ID `astrbot_plugin_humanoid_core`）
 
 ---
 
@@ -426,7 +426,7 @@
 
 | 你想做什么 | 怎么反馈 |
 | --- | --- |
-| 发现 bug | [提 issue](https://github.com/naliling/humanoid_core_pro/issues)，带上 `/拟人 诊断` 的输出 |
+| 发现 bug | [提 issue](https://github.com/naliling/astrbot_plugin_humanoid_pro/issues)，带上 `/拟人 诊断` 的输出 |
 | 想要新功能 | 说清使用场景 |
 | 文档看不懂 | 直接说是哪句 |
 | 会写代码 | 欢迎 PR，合并后署名 |

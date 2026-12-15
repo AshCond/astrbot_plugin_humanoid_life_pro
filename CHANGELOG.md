@@ -56,7 +56,7 @@
 - README 与 metadata.yaml 的功能描述不写版本号（版本徽章、升级说明、更新节奏示例除外）；功能项不超过 20 字。只改与本次变更直接相关的文档段落。
 -->
 
-> 💬 各位朋友如果在使用中觉得哪方面有问题，欢迎直接在[仓库 Issues](https://github.com/naliling/humanoid_core_plugin/issues)提问反馈——有反馈才能有提升~
+> 💬 各位朋友如果在使用中觉得哪方面有问题，欢迎直接在[仓库 Issues](https://github.com/naliling/astrbot_plugin_humanoid_core/issues)提问反馈——有反馈才能有提升~
 >
 > ⚠️ 每次更新都有可能带来默认值变化，更新后请留意一下配置项~
 
@@ -311,7 +311,7 @@
 
 - 本仓库从「人形化核心伴侣」4.3.1 分叉为完整表达版：插件 ID 改为 `astrbot_plugin_humanoid_pro`，显示名「人形化核心伴侣 Pro」，数据目录改为 `data/plugin_data/humanoid_pro`，日志前缀与称呼优先标记同步改为 `humanoid_pro`。原因：插件市场要求上架版本不向模型上下文注入直接的场景描述，而完整表达需要原样保留，两个目标无法在同一个包里同时成立；理由：拆成两个插件 ID 后，市场版独立过审，Pro 版保留原有注入文案，状态机、门槛、触发条件与安全判定共用同一套代码；边界：两版不能同时启用，插件 ID、数据目录与配置文件名都不同；从市场版换到 Pro 版需要重新配置，已有数据不会自动迁移。
 - 跨插件发现与记忆写回改用新插件 ID：`memory_link.SOURCE_PLUGIN` 与契约导出都报 `astrbot_plugin_humanoid_pro`，社交插件需要按新 ID 探测本版。
-- 市场版仓库：https://github.com/naliling/humanoid_core_plugin （插件 ID `astrbot_plugin_humanoid_core`）。
+- 市场版仓库：https://github.com/naliling/astrbot_plugin_humanoid_core （插件 ID `astrbot_plugin_humanoid_core`）。
 - 配置项没有增减，默认值与范围与市场版一致。
 
 **测试**
