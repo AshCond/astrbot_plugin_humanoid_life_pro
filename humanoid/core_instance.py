@@ -37,6 +37,7 @@ from .services.social import SocialEnergyService
 from .services.weather import WeatherService
 from .services.behavior import BehaviorService
 from .services.soma import SomaService
+from .services import relationships
 from .slots import slot_sleeps
 
 LOG_PREFIX = "[humanoid_pro]"
@@ -1216,6 +1217,11 @@ class HumanoidCoreInstance:
                 # 一直在听的人，而不是每条都重新认识你。本地采样，零额外调用。
                 if self._mood_tracks(user_id, is_group):
                     self.mood.note_said(user_id, text, now)
+                # v4.3.16：关系画像与情绪动力学（本地信号判定，不额外调模型）。
+                try:
+                    relationships.note_message(self._scope, user_id, text, now)
+                except Exception:
+                    pass
 
         self.energy.advance()
         # 群消息不计入体力消耗（v3.1.12）：她在一个群里潜水、听别人聊天，不等于
@@ -1456,13 +1462,19 @@ class HumanoidCoreInstance:
             interest = {}
         # 人设不进这里：以前会摘「说话方式」的原句传下去，结果人设里写给作者看的示例
         # 对话原样进了每一轮聊天。AstrBot 已经把人设放进 system_prompt，不需要再搬一遍。
-        return self.prompt_builder.build(
+        result = self.prompt_builder.build(
             user_id, is_group, events=events, agency=agency, text=text,
             interest=interest,
             char_name=char_name or self.char_name(),
             user_name=user_name,
             memory_text=memory_text,
         )
+        # v4.3.16：只注入采用过的关系理解；没有资料/记忆/明显情绪偏移时返回空串。
+        try:
+            rel_block = relationships.prompt_block(self._scope, user_id, now)
+        except Exception:
+            rel_block = ""
+        return (rel_block + "\n" + result) if (rel_block and result) else (rel_block or result)
 
     # -------------------- 叙事心理层（psyche）--------------------
 
@@ -2132,6 +2144,25 @@ class HumanoidCoreInstance:
         except Exception:
             pass
         return "\n".join(lines)
+
+    def relationship_text(self, user_id: str) -> str:
+        """给 /关系 看的纯读摘要；不建档、不注入。"""
+        try:
+            return relationships.panel_text(
+                self._scope, user_id, char_name=self.char_name(), now=self.now_epoch()
+            )
+        except Exception as exc:
+            return f"读取关系档案失败：{type(exc).__name__}"
+
+    def relationship_set_profile(self, user_id: str, label: str, value: str):
+        """给 /关系 资料 用；字段不认识返回 None。"""
+        return relationships.set_profile_field(self._scope, user_id, label, value)
+
+    def relationship_remember(self, user_id: str, content: str):
+        return relationships.remember_by_user(self._scope, user_id, content, self.now_epoch())
+
+    def relationship_forget(self, user_id: str, selector: str) -> bool:
+        return relationships.forget_memory(self._scope, user_id, selector)
 
     def psyche_note_turn(self, user_id: str, *, user_text: str, her_reply: str) -> None:
         """一轮对话结束后，后台低频生成一条心理记录（不阻塞回复）。

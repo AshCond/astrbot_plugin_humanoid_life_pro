@@ -89,6 +89,15 @@
       "use_llm_schedule": true
     }
   },
+  "schedule_free_planning": {
+    "description": "自由日程（不再硬拒或降级成中性词）",
+    "hint": "开（默认）：照 private_companion 的做法让模型自由安排她一天的生活，不再用 invented 硬拒、睡够了还睡硬闸和降级中性词把日程磨平；空档交给模型接着排，本地不再补「倒热水/窝着/睡一觉」。关：退回旧的严格闸门与本地补位。",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "use_llm_schedule": true
+    }
+  },
   "schedule_prompt_extra": {
     "description": "日程补充偏好",
     "hint": "以「仅供参考」递给模型，与人设、身体状态一起权衡，不是必须执行的指令。超过 300 字会被截断",

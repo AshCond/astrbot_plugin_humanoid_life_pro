@@ -288,6 +288,9 @@ class HumanoidConfig:
     # 日程直接按 AstrBot 当前生效的人格设定生成（v2.15 起）。关掉后 prompt 里不带入设，
     # 回到中性身份；schedule_prompt_extra 两种情况下都照带。
     schedule_use_persona: bool = True
+    # v4.4.2 自由日程：不再用 invented 硬拒 / needless_sleep 硬闸 / 本地空档补位；
+    # 默认开。关掉退回旧的严格日程闸门。
+    schedule_free_planning: bool = True
 
     admin_qq: tuple[str, ...] = ()
     # 预置角色 QQ（issue #11 第 4 条）：这些号没发过消息也给她开一份身份档案，
@@ -758,6 +761,7 @@ class HumanoidConfig:
             ),
             schedule_time_granularity=c("schedule_time_granularity", tuple(GRANULARITY_MINUTES)),
             schedule_use_persona=b("schedule_use_persona"),
+            schedule_free_planning=b("schedule_free_planning"),
             admin_qq=_as_str_tuple(pick("admin_qq")),
             preset_role_ids=s_opt("preset_role_ids"),
             weather_enabled=b("weather_enabled"),

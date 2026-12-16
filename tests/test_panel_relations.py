@@ -182,7 +182,7 @@ class PanelPageWiringTest(unittest.TestCase):
         self.assertIn("function dayTrack(", self.html)
         self.assertIn('id="btnWeather"', self.html)
         self.assertIn('data-act="weather"', self.html)
-        self.assertIn('card("今天的格子"', self.html)
+        self.assertIn('card("完整一天（00:00–24:00）",', self.html)
 
     def test_relation_actions_exist_in_page(self):
         self.assertIn('data-act="rel_aff"', self.html)
