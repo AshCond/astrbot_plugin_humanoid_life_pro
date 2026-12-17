@@ -768,6 +768,28 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.02)
         self.assertEqual(core.mood.profile("99999").get("turn_count"), turns)
 
+    async def test_aso_expression_context_reaches_request_only_for_simulated_event(self):
+        sim = FakeEvent("在吗", sender="10001")
+        sim.set_extra("_aso_simulated", True)
+        sim.set_extra(
+            "_aso_sim_meta",
+            {"summary": "想问问 TA 到家没有", "kind": "care"},
+        )
+        req = FakeProviderRequest()
+        await self.star.inject_context(sim, req)
+        text = injected_text(req)
+        self.assertIn("本轮主动表达参考", text)
+        self.assertIn("想问问 TA 到家没有", text)
+        self.assertIn("表达关心", text)
+        # 同一事件/请求重放不重复追加。
+        await self.star.inject_context(sim, req)
+        self.assertEqual(injected_text(req).count("本轮主动表达参考"), 1)
+
+        normal = FakeEvent("在吗", sender="10001")
+        req2 = FakeProviderRequest()
+        await self.star.inject_context(normal, req2)
+        self.assertNotIn("本轮主动表达参考", injected_text(req2))
+
     async def test_terminate_is_idempotent_and_closes_session(self):
         await self.star._ensure_session()
         session = self.star._session

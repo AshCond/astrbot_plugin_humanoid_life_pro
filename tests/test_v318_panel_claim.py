@@ -35,7 +35,7 @@ class PanelClaimTest(unittest.TestCase):
 
     def test_schema_is_flat_and_counts_match_the_documented_numbers(self):
         schema = _schema()
-        self.assertEqual(len(schema), 189, "顶层项数变了，面板项数文案要跟着改（v4.4.0 = 188：加场内推进 5 项 + 认主 20 项）")
+        self.assertEqual(len(schema), 190, "顶层项数变了，面板项数文案要跟着改（v4.4.0 = 188：加场内推进 5 项 + 认主 20 项；v5.0.0 加 mind_runtime_enabled = 190）")
         conditional = sum(
             1
             for item in schema.values()

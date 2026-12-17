@@ -27,6 +27,7 @@ from .diagnostics import note_reason
 from .config import HumanoidConfig
 from .link import SocialSignals, build_contract
 from .llm import LLMGateway, ProviderResolver
+from .mind import MindRuntime
 from .prompt_builder import PromptBuilder, sanitize_name
 from .role_scope import RoleScope
 from .services.energy import EnergyService
@@ -325,6 +326,8 @@ class HumanoidCoreInstance:
         self.signals = SocialSignals(lambda: data_root)
 
         self.prompt_builder = PromptBuilder(self)
+        # 心智运行时：事件生命周期、情绪动力学、话题账本与投影注入。
+        self.mind = MindRuntime(self)
         self.engine_compat = _EngineCompat(self)
 
         # 叙事心理层（psyche）：增强，不替换。写在 state.json 旁边，
@@ -1190,6 +1193,18 @@ class HumanoidCoreInstance:
 
             last_ts = self._scope.get_user(user_id, "last_interaction")
             previous_message = self._scope.get_user(user_id, "last_message")
+            # 心智运行时：间隔只作为参数进事件账本与情绪，不写成每轮注入的句子。
+            try:
+                gap_seconds = max(0.0, float(now) - float(last_ts)) if last_ts else None
+            except (TypeError, ValueError):
+                gap_seconds = None
+            try:
+                self.mind.observe_inbound(
+                    user_id, text, now, gap_seconds=gap_seconds, is_group=is_group
+                )
+            except Exception as exc:
+                if self._log:
+                    self._log.debug(f"{LOG_PREFIX} 心智入站观察失败: {exc}")
             event = self.behavior.process_interval(
                 user_id=user_id,
                 now=now,
@@ -1419,62 +1434,6 @@ class HumanoidCoreInstance:
         if self.weather.should_refresh():
             self._spawn_background(self.weather.refresh_async(), "weather-refresh")
 
-    def build_injection(
-        self,
-        user_id: str,
-        is_group: bool = False,
-        text: str = "",
-        user_name: str = "",
-        char_name: str = "",
-        memory_text: str = "",
-    ) -> str:
-        """拼本次请求要追加的事实块。
-
-        **不记互动**：时间间隔、情绪都在 `on_message` 里记过账，这里再记一次就会把
-        「上一次说话」推到当前这一条上，间隔永远算不出来。
-        但它并不是纯粹只读——`soma.advance()` 会把身体推进到此刻（身体本来就该随时间
-        自己走），注意力的在意度也可能回写（只限**已有**记录的用户，见 `behavior.care`）。
-
-        `memory_text` 由调用方（`main.inject_context`，异步）从记忆插件取好后传进来：
-        这里是同步的，不能在热路径上 await。空串表示没装记忆插件或这次没取到，
-        事实块照常拼，只是少那一句。
-        """
-        now = self.now_epoch()
-        if self.config.soma_enabled:
-            self.soma.advance(now)
-        events = self.behavior.consume_relevant_events(user_id, now)
-        # compute_agency 的基线来自 social_energy / energy，跟有没有事件无关；events 只是
-        # 往上叠增量。原来包了一层 `if events:`，于是她一天里绝大多数时候算出来的 agency
-        # 都是空的——而那恰恰是最该给模型的参考：精力足、社交意愿高的时候，模型不会知道
-        # 「她现在其实挺想说点什么」，只能自己从身体读数猜。
-        try:
-            agency = self.behavior.compute_agency(
-                events=events,
-                social_energy=self.social.value,
-                energy=self.energy.energy,
-            )
-        except Exception:
-            agency = {}
-        # 注意力三轴：上心程度要看 TA 这句活本身，所以得把原文递进去。
-        try:
-            interest = self.behavior.interest_state(user_id, now, text=text, is_group=is_group)
-        except Exception:
-            interest = {}
-        # 人设不进这里：以前会摘「说话方式」的原句传下去，结果人设里写给作者看的示例
-        # 对话原样进了每一轮聊天。AstrBot 已经把人设放进 system_prompt，不需要再搬一遍。
-        result = self.prompt_builder.build(
-            user_id, is_group, events=events, agency=agency, text=text,
-            interest=interest,
-            char_name=char_name or self.char_name(),
-            user_name=user_name,
-            memory_text=memory_text,
-        )
-        # v4.3.16：只注入采用过的关系理解；没有资料/记忆/明显情绪偏移时返回空串。
-        try:
-            rel_block = relationships.prompt_block(self._scope, user_id, now)
-        except Exception:
-            rel_block = ""
-        return (rel_block + "\n" + result) if (rel_block and result) else (rel_block or result)
 
     # -------------------- 叙事心理层（psyche）--------------------
 
@@ -2561,6 +2520,29 @@ class HumanoidCoreInstance:
             )
         except Exception:
             return
+
+    def note_mind_outbound(
+        self,
+        user_id: str,
+        text: str,
+        *,
+        turn_id: str = "",
+        sent_ok: bool = False,
+        now: float | None = None,
+    ) -> None:
+        """真实出站成功后提交本 turn 预留的心智事件；失败只释放，不表达。"""
+        if not user_id:
+            return
+        try:
+            if sent_ok and turn_id:
+                self.mind.observe_outbound(
+                    user_id, text, now, turn_id=turn_id, commit=True
+                )
+            elif turn_id:
+                self.mind.release_turn(user_id, turn_id, now)
+        except Exception as exc:
+            if self._log:
+                self._log.debug(f"{LOG_PREFIX} 心智出站提交失败: {exc}")
 
     def note_her_words(
         self, user_id: str, text: str, *, is_group: bool = False,
@@ -4217,3 +4199,14 @@ class HumanoidCoreInstance:
                 await asyncio.wait_for(self._stop_event.wait(), timeout=30)
             except asyncio.TimeoutError:
                 pass
+
+
+# Stage 5：注入编排转发到 injection_orchestrator。
+from . import injection_orchestrator as _injection_orchestrator
+
+HumanoidCoreInstance.build_injection = _injection_orchestrator.build_injection
+
+
+def debug_last_injection(core: HumanoidCoreInstance, user_id: str, turn_id: str = "") -> str:
+    """/拟人 诊断 使用的只读注入摘要。"""
+    return _injection_orchestrator.debug_last_injection(core, user_id, turn_id)

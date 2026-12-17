@@ -10,6 +10,7 @@ import math
 import re
 import shutil
 import time
+import uuid
 from pathlib import Path
 from typing import Any, AsyncGenerator
 
@@ -19,6 +20,19 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star
+
+# 真实发送成功钩子：旧宿主/测试桩没有时退化为空装饰器，心智事件保持未提交
+# （租约到期后可恢复），绝不把“生成成功”当成“已发送”。
+after_message_sent = getattr(filter, "after_message_sent", None)
+if after_message_sent is None:
+    def after_message_sent(_func=None, **_kwargs):
+        if _func is not None:
+            return _func
+
+        def _decorator(func):
+            return func
+
+        return _decorator
 
 # ─── 框架兼容（P1-1）：两个内部模块都晚于本插件的真实最低版本 ───────────────
 #
@@ -64,6 +78,7 @@ from .humanoid.services import master_aware as _master
 from .humanoid.datadir import adopt_legacy_data
 from .humanoid.panel_api import PanelApi
 from .humanoid.text_utils import is_placeholder
+from .humanoid.mind import aso_bridge
 
 DATA_SUBDIR = ("plugin_data", "humanoid_core")
 
@@ -1137,6 +1152,20 @@ def _set_event_extra(event: Any, key: str, value: Any) -> None:
         setter(key, value)
     except Exception:
         pass
+
+
+def _existing_turn_id(event: Any) -> str:
+    return str(_event_extra(event, "_hcore_turn_id", "") or "")
+
+
+def _turn_id_for_event(event: Any) -> str:
+    """同一事件/同一轮重放使用同一个 turn_id；新事件才生成新 id。"""
+    existing = _existing_turn_id(event)
+    if existing:
+        return existing
+    value = uuid.uuid4().hex
+    _set_event_extra(event, "_hcore_turn_id", value)
+    return value
 
 
 def _request_holds_blocks(req: Any, blocks: Any) -> bool:
@@ -3541,6 +3570,20 @@ class HumanoidCore(Star):
         except Exception as exc:
             logger.debug(f"{LOG_PREFIX} 兄弟 bot 配额判断失败，按放行处理: {exc}")
 
+    def _aso_expression_block(self, event, core, user_id: str, is_group: bool) -> str:
+        """只有 ASO 模拟主动事件才生成本轮表达参考；普通消息返回空。"""
+        try:
+            return aso_bridge.expression_block(
+                event,
+                getattr(core, "mind", None),
+                user_id,
+                is_group=is_group,
+                now=core.now_epoch(),
+            )
+        except Exception as exc:
+            logger.debug(f"{LOG_PREFIX} 主动表达上下文生成失败: {exc}")
+            return ""
+
     @filter.on_llm_request(priority=5)
     async def inject_context(self, event: AstrMessageEvent, req: ProviderRequest):
         """把「此刻的她」放进这一轮模型的输入。
@@ -3559,6 +3602,7 @@ class HumanoidCore(Star):
             if core is None:
                 return
             user_id = self._sender(event)
+            turn_id = _turn_id_for_event(event)
             text = (getattr(event, "message_str", "") or "").strip()
             # 兄弟 bot 互聊的额度闸：挡下这一轮，不写回复、不改写别人的输出。
             if user_id and user_id in self._known_role_ids(exclude=role_id):
@@ -3667,6 +3711,7 @@ class HumanoidCore(Star):
                     text=said,
                     user_name=user_name,
                     memory_text=memory_text,
+                    turn_id=turn_id,
                 )
             except Exception as exc:
                 injection = ""
@@ -3846,9 +3891,10 @@ class HumanoidCore(Star):
             except Exception as exc:
                 logger.debug(f"{LOG_PREFIX} 认主注入失败，本轮跳过: {exc}")
                 master_note = ""
+            expression_note = self._aso_expression_block(event, core, user_id, is_group)
             blocks = [
                 block
-                for block in (state_note, injection, closing_note, evidence_note,
+                for block in (state_note, injection, expression_note, closing_note, evidence_note,
                               psyche_note, psyche_urge, self_note, panel_note, master_note)
                 if block
             ]
@@ -3962,13 +4008,16 @@ class HumanoidCore(Star):
             if not self.engine.environment_allows(not is_group):
                 return
             text = _response_text(response)
-            if not text:
-                return
             cfg = self._config
             core = await self._core_for_event(event)
             if core is None:
                 return
             user_id = self._sender(event)
+            turn_id = _existing_turn_id(event)
+            if not text:
+                if turn_id:
+                    core.mind.release_turn(user_id, turn_id)
+                return
             # 兄弟 bot 的回复不进她的情绪与好感账：入站有护栏、出站也得有同一道判据，
             # 否则跨 bot 互聊的每句话都在改她的关系数值（审核 跨插件契约 12）。
             if self._is_sibling_peer(event):
@@ -4061,6 +4110,14 @@ class HumanoidCore(Star):
                 return
             text = str(getter() or "").strip()
             if not text:
+                try:
+                    turn_id = _existing_turn_id(event)
+                    if turn_id:
+                        core = await self._core_for_event(event)
+                        if core is not None:
+                            core.mind.release_turn(self._sender(event), turn_id)
+                except Exception:
+                    pass
                 return
             is_group = not _is_private_chat(event)
             if not self.engine.environment_allows(not is_group):
@@ -4095,6 +4152,37 @@ class HumanoidCore(Star):
             core.mood.note_spoke(user_id, text)
         except Exception as e:
             logger.debug(f"{LOG_PREFIX} 发送前记录她的发言失败: {e}")
+
+    # -------------------- 真实发送成功：提交心智事件 --------------------
+
+    @after_message_sent()
+    async def note_mind_sent(self, event: AstrMessageEvent):
+        """只在宿主确认真实发送成功后，提交本 turn 预留的心智事件。"""
+        try:
+            turn_id = _existing_turn_id(event)
+            if not turn_id:
+                return
+            core = await self._core_for_event(event)
+            if core is None:
+                return
+            user_id = self._sender(event)
+            if self._is_sibling_peer(event):
+                return
+            result = event.get_result()
+            text = ""
+            if result is not None:
+                getter = getattr(result, "get_plain_text", None)
+                if callable(getter):
+                    try:
+                        text = str(getter() or "").strip()
+                    except Exception:
+                        text = ""
+            sent_ok = bool(getattr(event, "_has_send_oper", False))
+            core.note_mind_outbound(
+                user_id, text, turn_id=turn_id, sent_ok=sent_ok
+            )
+        except Exception as exc:
+            logger.debug(f"{LOG_PREFIX} 真实发送后提交心智事件失败: {exc}")
 
     # -------------------- 兄弟 bot 识别（多 bot 同进程部署） --------------------
 

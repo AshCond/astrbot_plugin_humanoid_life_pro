@@ -353,6 +353,8 @@ class Fallback(unittest.TestCase):
     def test_injection_degrades_to_one_line(self):
         core = _core(ccb_scene_detail=False)
         _mood(core)
+        # v5 心智运行时：普通情绪由事件评价驱动；显式给一次情绪，验证仍只进一行。
+        core.mind.emotions.feel("u1", "亲密", 0.6, cause="场景", now=core.now_epoch())
         text = core.build_injection("u1")
         self.assertIn("内心：", text)
         self.assertNotIn("·", text.split("内心：")[1].split("\n")[0].split("。")[0])

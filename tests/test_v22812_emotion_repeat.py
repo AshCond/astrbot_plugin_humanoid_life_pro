@@ -74,6 +74,8 @@ class EmotionRepeat(_Base):
     def test_same_line_is_not_repeated_every_turn(self):
         core = self._core()
         self._grudge_mood(core)
+        # v5 心智运行时：普通情绪由事件评价驱动；显式给一次「生气」。
+        core.mind.emotions.feel("u1", "生气", 0.6, cause="上回那句话", now=core.now_epoch())
         first = core.build_injection("u1")
         self.assertIn("内心：", first, "第一次该给情绪句")
         second = core.build_injection("u1")
@@ -82,6 +84,7 @@ class EmotionRepeat(_Base):
     def test_line_comes_back_after_the_window(self):
         core = self._core()
         self._grudge_mood(core)
+        core.mind.emotions.feel("u1", "生气", 0.6, cause="上回那句话", now=core.now_epoch())
         core.build_injection("u1")
         core.clock.moment = core.clock.moment + timedelta(seconds=700)
         third = core.build_injection("u1")

@@ -964,6 +964,12 @@
       "mood_only"
     ]
   },
+  "mind_runtime_enabled": {
+    "description": "启用动态心智运行时",
+    "hint": "开启后事件有生命周期、情绪按评价与时间演化、同一话题说过一次就退役；间隔不再写成每轮注入的句子。关闭则退回旧的情绪查表与间隔注入。",
+    "type": "bool",
+    "default": true
+  },
   "psyche_rumination_threshold": {
     "description": "心事浮出阈值",
     "hint": "心事显著性超过这个值才会浮上来影响发言，默认 0.55。调低=她更爱惦记、更容易提起；调高=更安静克制",

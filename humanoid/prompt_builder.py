@@ -953,6 +953,18 @@ class PromptBuilder:
         text = str(text or "").strip()
         if not text:
             return ""
+        # 心智运行时接管普通情绪：由事件评价驱动的动态情绪取代 5×5 查表台词。
+        _mind = getattr(self._core, "mind", None)
+        try:
+            _mind_on = bool(_mind is not None and _mind.enabled())
+        except Exception:
+            _mind_on = False
+        if _mind_on and kind not in ("ccb", "cooling"):
+            try:
+                _new_line = _mind.emotion_line(user_id, self._core.now_epoch())
+            except Exception:
+                _new_line = ""
+            return bracket(_new_line) if _new_line else ""
         # ccb 那句是场景里的实时状态（还带姿势/满足度），冷静期那句是会过期的状态
         # （cool_until 到点就消失），两者都不能按「逐字重复」压掉——压掉的结果是
         # 场景里突然没声音 / 她还在生气但注入里一字不提。只有普通情绪句才做去重。
@@ -2319,9 +2331,15 @@ class PromptBuilder:
         data = top.get("data") or {}
         seconds = data.get("gap_seconds")
         seed = self._seed(user_id)
+        # 心智运行时接管间隔：时间只进情绪与事件账本，不再写成每轮注入的句子。
+        _mind = getattr(self._core, "mind", None)
+        try:
+            _mind_on = bool(_mind is not None and _mind.enabled())
+        except Exception:
+            _mind_on = False
         lines: List[str] = []
         gap = ""
-        if seconds is not None:
+        if seconds is not None and not _mind_on:
             # 与下面「几天没说话」那段同一个口径：这个值来自事件数据，坏掉时按
             # 「没有准确隔时」退回 EVENT_TEXT 那句，而不是让异常顺着调用栈
             # 把整轮注入带走（这一句就在注入热路径上，且不在任何 try 里）。
@@ -2364,7 +2382,7 @@ class PromptBuilder:
                 if hour >= 12:
                     lines.append("TA今天话很少")
         # 几天没说话：隔 3 小时和隔 5 天是两回事，关系层面的分量。
-        if seconds is not None:
+        if seconds is not None and not _mind_on:
             try:
                 gap_seconds = float(seconds)
             except (TypeError, ValueError):

@@ -323,6 +323,8 @@ class HumanoidConfig:
     input_state_max_frames: int = 60
 
     inject_activity_context: str = "medium"
+    # 心智运行时：事件生命周期、动态情绪与话题账本接管普通注入。
+    mind_runtime_enabled: bool = True
 
     # 叙事心理层的四个剂量旋钮（v3.1.53）：以前硬编码在 psyche.py、不进配置，
     # 用户想让「她多惦记、多开口」都改不了。现在面板可调，默认值保持原来的克制。
@@ -775,6 +777,7 @@ class HumanoidConfig:
             input_state_min_interval_seconds=f("input_state_min_interval_seconds", 0.1, 10.0),
             input_state_max_frames=i("input_state_max_frames", 5, 500),
             inject_activity_context=c("inject_activity_context", INJECT_MODES),
+            mind_runtime_enabled=b("mind_runtime_enabled"),
 
             psyche_rumination_threshold=f("psyche_rumination_threshold", 0.0, 1.0),
             psyche_inject_max_lines=i("psyche_inject_max_lines", 1, 10),

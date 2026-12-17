@@ -91,7 +91,7 @@ SETTING_GROUPS: Tuple[Tuple[str, str, Tuple[str, ...], str], ...] = (
         "social",
         "社交与输入",
         ("social", "input", "sibling", "process", "show_", "last_", "goals", "decisions",
-         "experience", "llm_"),
+         "experience", "llm_", "mind"),
         "群聊里的社交电量、输入状态动画、兄弟 bot 互聊护栏。",
     ),
     (

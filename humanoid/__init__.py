@@ -5,7 +5,7 @@ v3 变更：支持多角色独立 Core 状态 + 过程系统。
 
 from __future__ import annotations
 
-__version__ = "4.4.6"
+__version__ = "5.0.0"
 
 LOG_PREFIX = "[humanoid_pro]"
 

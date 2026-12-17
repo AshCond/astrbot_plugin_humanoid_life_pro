@@ -490,7 +490,7 @@ def forget_memory(scope: Any, user_id: str, selector: str) -> bool:
         index = int(pick)
         if 1 <= index <= len(rows):
             target = rows[index - 1]
-    else:
+    if target is None:
         for row in rows:
             if str(row.get("id", "")).startswith(pick):
                 target = row
