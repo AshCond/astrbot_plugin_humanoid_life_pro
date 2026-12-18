@@ -45,7 +45,7 @@ class SecretMaskTest(unittest.TestCase):
 
 
 class _Api:
-    plugin_name = "astrbot_plugin_humanoid_pro"
+    plugin_name = "astrbot_plugin_humanoid_life_pro"
 
     def __init__(self, raw):
         self._plugin = SimpleNamespace(_config_box=SimpleNamespace(raw=raw))
@@ -79,7 +79,7 @@ class UnregisterTest(unittest.TestCase):
         api = PanelApi.__new__(PanelApi)
         api._pages = None
         # plugin_name 属性直接读 self._plugin.name，替身必须给这一层
-        api._plugin = SimpleNamespace(name="astrbot_plugin_humanoid_pro")
+        api._plugin = SimpleNamespace(name="astrbot_plugin_humanoid_life_pro")
         return api
 
     def test_only_own_entries_are_removed(self):

@@ -41,7 +41,7 @@ from .services.soma import SomaService
 from .services import relationships
 from .slots import slot_sleeps
 
-LOG_PREFIX = "[humanoid_pro]"
+LOG_PREFIX = "[humanoid_life_pro]"
 
 # 状态页的标签列宽（`/你的状态` 与 `/亲密状态` 共用一套排版：列对齐比 emoji 好读）。
 STATUS_LABEL_WIDTH = 12

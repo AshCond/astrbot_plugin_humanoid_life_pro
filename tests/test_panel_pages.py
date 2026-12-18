@@ -74,7 +74,7 @@ class _Plugin:
 
 
 class _Api:
-    plugin_name = "astrbot_plugin_humanoid_pro"
+    plugin_name = "astrbot_plugin_humanoid_life_pro"
 
     def __init__(self, plugin, cores):
         self._plugin = plugin
@@ -229,7 +229,7 @@ class PayloadDegradeTest(unittest.TestCase):
         pages, cores = _build([_Core()])
         out = pages.export_payload("10001")
         self.assertEqual(out["meta"]["role_id"], "10001")
-        self.assertEqual(out["meta"]["plugin"], "astrbot_plugin_humanoid_pro")
+        self.assertEqual(out["meta"]["plugin"], "astrbot_plugin_humanoid_life_pro")
         self.assertIn("snapshot", out)
         self.assertIsInstance(out["settings"], dict)
 

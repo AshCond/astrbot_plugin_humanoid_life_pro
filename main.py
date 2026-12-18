@@ -1,4 +1,4 @@
-"""人形化核心伴侣 —— AstrBot 适配层。"""
+"""拟人生活伴侣 Pro —— AstrBot 适配层。"""
 
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ from .humanoid.mind import aso_bridge
 
 DATA_SUBDIR = ("plugin_data", "humanoid_core")
 
-HELP_TEXT = f"""📖 人形化核心伴侣 指令列表 (v{__version__})
+HELP_TEXT = f"""📖 拟人生活伴侣 Pro 指令列表 (v{__version__})
 
 查状态（不用前缀，直接打）：
 /你的状态 —— 精力、身体轴、生理、天气、日程、关系、注意力
@@ -121,7 +121,7 @@ HELP_TEXT = f"""📖 人形化核心伴侣 指令列表 (v{__version__})
 
 NO_PERMISSION = "❌ 权限不足，该指令仅管理员可用。"
 
-LOG_PREFIX = "[humanoid_pro] "
+LOG_PREFIX = "[humanoid_life_pro] "
 PERSONA_REQUIRED_MESSAGE = "当前会话没有可解析的人格，未创建实例。请先为该会话配置有效人设后重试。"
 _CORE_EVENT_EXTRA = "_hcore_persona_core"
 
@@ -2072,7 +2072,7 @@ class HumanoidCore(Star):
 
     @filter.command_group("拟人")
     def humanoid_group(self):
-        """人形化核心伴侣 · 管理员指令（都要 /拟人 前缀）
+        """拟人生活伴侣 Pro · 管理员指令（都要 /拟人 前缀）
 
         改配置：时间 / 参照名称 / 诊断 / 设置 / 重载
         看角色：角色（列出所有身份档案，含面板「预置角色QQ」里预置的异机号）

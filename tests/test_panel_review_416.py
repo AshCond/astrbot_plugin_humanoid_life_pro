@@ -18,7 +18,7 @@ from humanoid.role_scope import RoleScope
 
 
 class _PagesApi:
-    plugin_name = "astrbot_plugin_humanoid_pro"
+    plugin_name = "astrbot_plugin_humanoid_life_pro"
 
     def __init__(self, raw=None, core=None):
         self._plugin = SimpleNamespace(_config_box=SimpleNamespace(raw=raw or {}))

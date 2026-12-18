@@ -1,8 +1,8 @@
-# 人形化核心伴侣 Pro
+# 拟人生活伴侣 Pro
 
 **她有身体、有日程、有情绪。** 插件负责「她此刻是什么状态」，怎么说话仍由大模型按人设决定。
 
-<sub>插件 ID `astrbot_plugin_humanoid_pro` · 作者 娜莉灵 · 需要 AstrBot **>4.27.5** · Python 3.10+</sub>
+<sub>插件 ID `astrbot_plugin_humanoid_life_pro` · 作者 娜莉灵 · 需要 AstrBot **>4.27.5** · Python 3.10+</sub>
 <sub>网页面板需要 AstrBot **4.30+**；4.27.5~4.29 上插件照常跑，只是没有页面入口</sub>
 
 ![version](https://img.shields.io/badge/version-v4.4.0-2563eb?style=flat-square)
@@ -24,7 +24,7 @@
 | 3 | 确认 AstrBot 里的人设 | 日程语气、生活特质都从这份人设读 |
 | 4 | （可选）填天气密钥 | `weather_api_key`，OpenWeather 免费档够用；不填也能跑 |
 
-装完就能用，不需要改别的。配置在 `data/config/astrbot_plugin_humanoid_pro_config.json`，状态在 `data/plugin_data/humanoid_core/state.json`（与市场版共用），卸载插件不会删这些。
+装完就能用，不需要改别的。配置在 `data/config/astrbot_plugin_humanoid_life_pro_config.json`，状态在 `data/plugin_data/humanoid_core/state.json`（与市场版共用），卸载插件不会删这些。
 
 ---
 
@@ -416,7 +416,7 @@
 - **数据不用迁移**：结构与路径都没变；跨插件契约升到 v3（身体块不可用时数值为 `null`，只关身体轴时旧版社交层可能把 null 当数字读）。升级前备份一下 `state.json` 更稳。
 - **安装方式不变**：先卸载再上传，不要勾删除配置与数据。
 - **最低版本变了**：3.0.0 起要求 AstrBot 4.24.0+（当前实际要求 >4.27.5）。
-- **显示名变了**：面板显示「人形化核心伴侣 Pro」，插件 ID 仍是 `astrbot_plugin_humanoid_pro`。
+- **显示名变了**：面板显示「拟人生活伴侣 Pro」，插件 ID 为 `astrbot_plugin_humanoid_life_pro`。
 
 </details>
 
@@ -426,7 +426,7 @@
 
 | 你想做什么 | 怎么反馈 |
 | --- | --- |
-| 发现 bug | [提 issue](https://github.com/AshCond/astrbot_plugin_humanoid_pro/issues)，带上 `/拟人 诊断` 的输出 |
+| 发现 bug | [提 issue](https://github.com/AshCond/astrbot_plugin_humanoid_life_pro/issues)，带上 `/拟人 诊断` 的输出 |
 | 想要新功能 | 说清使用场景 |
 | 文档看不懂 | 直接说是哪句 |
 | 会写代码 | 欢迎 PR，合并后署名 |

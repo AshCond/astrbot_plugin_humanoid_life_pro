@@ -412,7 +412,7 @@ class PanelApi:
         except Exception:  # noqa: BLE001 - 老框架没有这个模块也不该拖垮面板
             pass
         name = str(getattr(self._plugin, "name", "") or "").strip()
-        return name or "astrbot_plugin_humanoid_pro"
+        return name or "astrbot_plugin_humanoid_life_pro"
 
     def routes(self) -> List[Tuple[str, str, List[str]]]:
         """(handler 名, 子路径, 方法) —— 注册与自检共用同一张表。"""
@@ -1688,7 +1688,7 @@ class PanelApi:
         """
         plugins_dir = self._plugin_dir.parent
         out: Dict[str, Any] = {"plugins_dir": str(plugins_dir), "installed": False}
-        target = plugins_dir / "astrbot_plugin_autonomous_social"
+        target = plugins_dir / "astrbot_plugin_proactive_social"
         out["dir"] = str(target)
         out["installed"] = target.is_dir()
         if not out["installed"]:

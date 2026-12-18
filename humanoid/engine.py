@@ -12,7 +12,7 @@ from .config import ConfigBox, HumanoidConfig
 from .diagnostics import build_report, state_size_lines
 from .role_manager import RoleManager
 
-LOG_PREFIX = "[humanoid_pro]"
+LOG_PREFIX = "[humanoid_life_pro]"
 
 
 class HumanoidEngine:

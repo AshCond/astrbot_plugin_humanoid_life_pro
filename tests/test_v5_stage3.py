@@ -327,7 +327,7 @@ class InjectionFailureLogTest(unittest.TestCase):
         joined = "\n".join(caught.output)
         self.assertEqual(block, "", "全部注入失败时仍按旧行为降级为空串")
         for stage in ("agency", "interest", "relationship", "mind"):
-            self.assertIn(f"[humanoid_pro][inject:{stage}]", joined)
+            self.assertIn(f"[humanoid_life_pro][inject:{stage}]", joined)
         self.assertIn("turn=turn-x", joined)
 
 
@@ -373,7 +373,7 @@ class DebugInjectionSummaryTest(unittest.TestCase):
         with self.assertLogs(level="DEBUG") as caught:
             _log_inject_failure("mind", RuntimeError("boom"), "turn-1")
         joined = "\n".join(caught.output)
-        self.assertIn("[humanoid_pro][inject:mind]", joined)
+        self.assertIn("[humanoid_life_pro][inject:mind]", joined)
         self.assertIn("RuntimeError: boom", joined)
         self.assertIn("turn=turn-1", joined)
 

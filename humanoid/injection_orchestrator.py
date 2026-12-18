@@ -14,7 +14,7 @@ from .services import relationships
 
 def _log_inject_failure(stage: str, exc: Exception, turn_id: str = "") -> None:
     logger.debug(
-        f"[humanoid_pro][inject:{stage}] {type(exc).__name__}: {exc}"
+        f"[humanoid_life_pro][inject:{stage}] {type(exc).__name__}: {exc}"
         f" turn={turn_id}"
     )
 
