@@ -24,7 +24,7 @@ class SharedDataDirTest(unittest.TestCase):
 
     def test_memory_source_is_shared(self) -> None:
         text = (ROOT / "humanoid" / "memory_link.py").read_text(encoding="utf-8")
-        self.assertIn('SOURCE_PLUGIN = "astrbot_plugin_humanoid_core"', text)
+        self.assertIn('SOURCE_PLUGIN = "astrbot_plugin_humanoid_life"', text)
 
     def test_legacy_dir_is_copied_and_kept(self) -> None:
         root = Path(tempfile.mkdtemp())

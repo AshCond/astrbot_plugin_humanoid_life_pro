@@ -11,7 +11,7 @@
 
 > **这是完整表达版（Pro）。** 与市场版共用一个数据目录，两版只装一个、随时互换不丢数据。
 > 差别只在表达层：亲密场景与余韵保留完整描述，不做隐晦化；状态机、门槛、触发条件、群聊分级与安全判定两边完全一致。
-> 市场版仓库：[astrbot_plugin_humanoid_core](https://github.com/AshCond/astrbot_plugin_humanoid_core)（插件 ID `astrbot_plugin_humanoid_core`）
+> 市场版仓库：[astrbot_plugin_humanoid_life](https://github.com/AshCond/astrbot_plugin_humanoid_life)（插件 ID `astrbot_plugin_humanoid_life`）
 
 ---
 
@@ -226,7 +226,7 @@
 | `closing_guard_enabled` | 开 | 她已经道过晚安、对方也只回晚安时，不再补一条同义道别 |
 | `input_state_enabled` | 开 | 私聊回复时显示「正在输入」（仅 NapCat） |
 | `mood_data_retention_days` | 30 | 这么多天没说话，情绪档案回初始值（称呼保留） |
-| `contract_enabled` | 开 | 跨插件契约总开关；关掉不再向「自主拟人社交」导出状态 |
+| `contract_enabled` | 开 | 跨插件契约总开关；关掉不再向「主动社交」导出状态 |
 | `cooling_enabled` | 开 | 冷静期：好感跌破门槛后冷着一段时间，且不主动找他 |
 | `soma_enabled` | 开 | 关掉则身体轴只保留精力一个数 |
 | `mood_negative_streak_required` | 2 | 连着几句难听话才扣好感；1 = 每句都扣 |
@@ -271,11 +271,11 @@
 
 ---
 
-## 与自主拟人社交联动
+## 与主动社交联动
 
-建议搭配 **自主拟人社交 v1.28.17+**（契约 v3：身体块不可用时数值为 `null`）。装了时她把身体、日程、关系、称呼与亲密状态一起导出，由对方决定什么时候主动开口；没装也能独立跑，只是没人替她先说话。
+建议搭配 **主动社交 v1.28.17+**（契约 v3：身体块不可用时数值为 `null`）。装了时她把身体、日程、关系、称呼与亲密状态一起导出，由对方决定什么时候主动开口；没装也能独立跑，只是没人替她先说话。
 
-| 职责 | 人形化核心伴侣 | 自主拟人社交 |
+| 职责 | 拟人生活伴侣 | 主动社交 |
 | --- | --- | --- |
 | 主要工作 | 维护身体、情绪、日程、关系 | 决定是否主动联系、联系谁、聊什么 |
 | 主动发消息 | 不负责 | 负责 |

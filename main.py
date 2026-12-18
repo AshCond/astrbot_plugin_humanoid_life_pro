@@ -1219,7 +1219,7 @@ def _resolve_data_root(context: Any = None) -> Path:
     """AstrBot 数据目录（data/）：官方 API → context 的插件数据目录 → 相对 data/。
 
     老框架没有 astrbot.core.utils.astrbot_path 时不能 Path(None) 直接炸在 __init__——
-    否则 4.0–4.5 会从「import 崩」变成「实例化崩」。回退口径与自主拟人社交插件一致
+    否则 4.0–4.5 会从「import 崩」变成「实例化崩」。回退口径与主动社交插件一致
     （那侧早已是三级回退），这里补齐。"""
     api = get_astrbot_data_path
     if callable(api):
