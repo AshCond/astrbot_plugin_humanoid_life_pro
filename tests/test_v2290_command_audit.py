@@ -94,7 +94,7 @@ class CommandRegistrationTest(unittest.TestCase):
         # v3.1.44 多了 `/拟人 角色`（看各身份档案，issue #11 第 4 条），13 → 14。
         # v3.1.61 多了 `/拟人 清除自动称呼`；v3.1.65 多了只读 `/拟人 旧桶`，15 → 16。
         # v3.1.66 多了 `/拟人 自我 / 目标 / 经历 / 决策`（个人主体层的人工查看与修正入口），16 → 20。
-        self.assertEqual(len(grouped), 20, f"管理指令数变了：{sorted(grouped)}")
+        self.assertEqual(len(grouped), 22, f"管理指令数变了：{sorted(grouped)}")
 
     def test_command_names_cover_every_registered_command(self):
         """`COMMAND_NAMES` 是「这条消息是不是指令」的唯一判据，漏一条就少一条。

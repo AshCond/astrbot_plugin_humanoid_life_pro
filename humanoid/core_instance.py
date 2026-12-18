@@ -29,6 +29,8 @@ from .link import SocialSignals, build_contract
 from .llm import LLMGateway, ProviderResolver
 from .mind import MindRuntime
 from .prompt_builder import PromptBuilder, sanitize_name
+from .jargon import JargonStore
+from .style_learning import StyleStore
 from .role_scope import RoleScope
 from .services.energy import EnergyService
 from .services.mood import MoodService
@@ -328,6 +330,28 @@ class HumanoidCoreInstance:
         self.prompt_builder = PromptBuilder(self)
         # 心智运行时：事件生命周期、情绪动力学、话题账本与投影注入。
         self.mind = MindRuntime(self)
+        # v5.1.0：群黑话学习与表达偏好/回复避重（独立文件，不写 state.json）
+        try:
+            self.jargon = JargonStore(
+                self._state_store.path.parent,
+                self.role_id,
+                config_provider=config_provider,
+                gateway=self.gateway,
+                spawn=self._spawn_background,
+                logger=logger,
+                time_source=self.now_epoch,
+            )
+            self.style = StyleStore(
+                self._state_store.path.parent,
+                self.role_id,
+                config_provider=config_provider,
+                logger=logger,
+                time_source=self.now_epoch,
+            )
+        except Exception as exc:
+            self.jargon = None
+            self.style = None
+            logger.warning(f"{LOG_PREFIX} 黑话/表达偏好初始化失败: {exc}")
         self.engine_compat = _EngineCompat(self)
 
         # 叙事心理层（psyche）：增强，不替换。写在 state.json 旁边，
@@ -1092,6 +1116,13 @@ class HumanoidCoreInstance:
         if not is_command:
             try:
                 self.mood.note_end_intent(user_id, text)
+            except Exception:
+                pass
+            try:
+                if is_group and self.jargon is not None:
+                    self.jargon.observe(text, user_id, umo=umo)
+                if self.style is not None:
+                    self.style.observe(text, user_id, is_group=is_group)
             except Exception:
                 pass
 
@@ -2570,6 +2601,11 @@ class HumanoidCoreInstance:
         body = str(text or "").strip()
         if not body:
             return
+        if self.style is not None:
+            try:
+                self.style.note_reply(user_id, body)
+            except Exception:
+                pass
         # 她说话的时间与 ccb 无关：社交层要区分「TA 沉默多久」和「她多久前开过口」，
         # 所以这一笔在 ccb 闸门**之前**记（v3.0.0，联动 P2-3）。只加一个 user 级键。
         try:

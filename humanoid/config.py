@@ -661,6 +661,20 @@ class HumanoidConfig:
     # 「问候时机」）；关：问候卡不出现，证据卡回到 v3.1.5 的样子。
     greeting_opportunity_enabled: bool = True
 
+    # v5.1.0：群黑话学习与表达偏好（参考 self_learning / novira）
+    jargon_enabled: bool = True
+    jargon_min_occurrences: int = 4
+    jargon_min_users: int = 2
+    jargon_max_inject: int = 3
+    jargon_daily_limit: int = 6
+    jargon_llm_timeout_seconds: int = 30
+    jargon_provider_name: str = ""
+    jargon_fallback_provider_name: str = ""
+    jargon_allow_global_fallback: bool = True
+    style_learning_enabled: bool = True
+    style_max_inject: int = 5
+    reply_echo_enabled: bool = True
+
     @classmethod
     def from_raw(cls, raw: Mapping[str, Any] | None) -> HumanoidConfig:
         src: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
@@ -941,6 +955,19 @@ class HumanoidConfig:
             # v3.1.5：注入侧证据卡总开关（默认开，关掉整块不出现）。
             opportunity_evidence_enabled=b("opportunity_evidence_enabled"),
         greeting_opportunity_enabled=b("greeting_opportunity_enabled"),
+            # v5.1.0：群黑话学习与表达偏好
+            jargon_enabled=b("jargon_enabled"),
+            jargon_min_occurrences=i("jargon_min_occurrences", 2, 100),
+            jargon_min_users=i("jargon_min_users", 1, 50),
+            jargon_max_inject=i("jargon_max_inject", 1, 10),
+            jargon_daily_limit=i("jargon_daily_limit", 0, 100),
+            jargon_llm_timeout_seconds=i("jargon_llm_timeout_seconds", 5, 120),
+            jargon_provider_name=s_opt("jargon_provider_name"),
+            jargon_fallback_provider_name=s_opt("jargon_fallback_provider_name"),
+            jargon_allow_global_fallback=b("jargon_allow_global_fallback"),
+            style_learning_enabled=b("style_learning_enabled"),
+            style_max_inject=i("style_max_inject", 1, 20),
+            reply_echo_enabled=b("reply_echo_enabled"),
         )
         if cfg.night_mode_enabled and cfg.night_start_hour == cfg.night_end_hour:
             # 起止相同 = 窗口长度 0 = **没有夜里**（不是「全天算夜里」）：睡眠债不再累积、

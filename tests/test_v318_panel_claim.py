@@ -35,13 +35,13 @@ class PanelClaimTest(unittest.TestCase):
 
     def test_schema_is_flat_and_counts_match_the_documented_numbers(self):
         schema = _schema()
-        self.assertEqual(len(schema), 190, "顶层项数变了，面板项数文案要跟着改（v4.4.0 = 188：加场内推进 5 项 + 认主 20 项；v5.0.0 加 mind_runtime_enabled = 190）")
+        self.assertEqual(len(schema), 202, "顶层项数变了，面板项数文案要跟着改（v5.1.0 加黑话/表达偏好 12 项 = 202）")
         conditional = sum(
             1
             for item in schema.values()
             if isinstance(item, dict) and "condition" in item
         )
-        self.assertEqual(conditional, 122, "带 condition 的项数变了，文档里的数字要跟着改（v4.4.0 = 121：新增的 25 项全部带 condition）")
+        self.assertEqual(conditional, 131, "带 condition 的项数变了，文档里的数字要跟着改（v5.1.0 新增 9 项带 condition = 131）")
         # AstrBot 只把 type == object 的项渲染成 config-section；没有 object 就没有分组。
         grouped = [
             key

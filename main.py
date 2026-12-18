@@ -117,7 +117,9 @@ HELP_TEXT = f"""📖 拟人生活伴侣 Pro 指令列表 (v{__version__})
 /拟人 批量好感度 111:30,222:40 —— 批量导入（逗号分隔）
 /拟人 角色 —— 列出规范人格实例；/拟人 旧桶 盘点遗留实例桶；/拟人 角色 10001 只看那一个
 /拟人 查看昵称 —— 所有用户设的称呼（人多只显示前 30 个）
-/拟人 清除自动称呼 —— 清掉自动认定过的称呼，/叫我 设的保留"""
+/拟人 清除自动称呼 —— 清掉自动认定过的称呼，/叫我 设的保留
+/拟人 黑话 —— 群黑话词库；/拟人 黑话 教 <词> <含义> 手动加；/拟人 黑话 删 <词>
+/拟人 表达 —— 表达偏好；/拟人 表达 采用 <编号> 生效；/拟人 表达 删 <编号>"""
 
 NO_PERMISSION = "❌ 权限不足，该指令仅管理员可用。"
 
@@ -2173,6 +2175,80 @@ class HumanoidCore(Star):
         """用法：/心事（她惦记什么、缺什么、此刻在想什么）"""
         core = await self._core_for_event(event)
         yield event.plain_result(_clip_text(core.psyche_panel(self._sender(event))))
+
+    @humanoid_group.command("黑话")
+    @_persona_core_required
+    async def cmd_jargon(self, event: AstrMessageEvent):
+        """用法：/拟人 黑话（看群黑话词库）；/拟人 黑话 教 <词> <含义>；/拟人 黑话 删 <词>"""
+        if not self._is_admin(event):
+            yield event.plain_result(NO_PERMISSION)
+            return
+        core = await self._core_for_event(event)
+        store = getattr(core, "jargon", None)
+        if store is None:
+            yield event.plain_result("黑话词库没有启用。")
+            return
+        arg = _arg_after(event.message_str, "拟人 黑话", "拟人黑话", "黑话").strip()
+        if arg == "教" or arg.startswith("教 "):
+            parts = arg[1:].strip().split(None, 1)
+            if len(parts) < 2:
+                yield event.plain_result("用法：/黑话 教 <词> <含义>")
+                return
+            ok = store.add(parts[0], parts[1])
+            yield event.plain_result("记下了。" if ok else "没记住，词和含义都不能空。")
+            return
+        if arg == "删" or arg.startswith("删 "):
+            ok = store.remove(arg[1:].strip())
+            yield event.plain_result("删掉了。" if ok else "词库里没有这个词。")
+            return
+        rows = store.terms_list(limit=20)
+        summary = store.summary()
+        lines = [
+            f"群黑话：生效 {summary['active']} 条，待释义 {summary['queued']} 条，候选 {summary['candidates']} 个"
+        ]
+        for row in rows:
+            lines.append(f"- {row.get('term')}：{row.get('meaning')}")
+        if not rows:
+            lines.append("（还没有生效的词）")
+        lines.append("用法：/黑话 教 <词> <含义>；/黑话 删 <词>")
+        yield event.plain_result(_clip_text("\n".join(lines)))
+
+    @humanoid_group.command("表达")
+    @_persona_core_required
+    async def cmd_style(self, event: AstrMessageEvent):
+        """用法：/拟人 表达（看表达偏好）；/拟人 表达 采用 <编号>；/拟人 表达 删 <编号>"""
+        if not self._is_admin(event):
+            yield event.plain_result(NO_PERMISSION)
+            return
+        core = await self._core_for_event(event)
+        store = getattr(core, "style", None)
+        if store is None:
+            yield event.plain_result("表达偏好没有启用。")
+            return
+        arg = _arg_after(event.message_str, "拟人 表达", "拟人表达", "表达").strip()
+        if arg == "采用" or arg.startswith("采用 ") or arg == "删" or arg.startswith("删 "):
+            action = arg[:2]
+            item_id = arg[2:].strip()
+            if action == "采用":
+                row = store.approve(item_id)
+                yield event.plain_result(
+                    f"已采用：{row.get('text')}" if row else "没找到这个编号。"
+                )
+            else:
+                ok = store.remove(item_id)
+                yield event.plain_result("删掉了。" if ok else "没找到这个编号。")
+            return
+        rows = store.list_items()
+        lines = []
+        for row in rows[:20]:
+            mark = {"active": "已生效", "review": "待采用", "retired": "已删除"}.get(
+                str(row.get("status")), str(row.get("status"))
+            )
+            lines.append(f"[{row.get('id')}] {mark} {row.get('text')}")
+        if not lines:
+            lines.append("（还没有学到表达偏好）")
+        lines.append("用法：/表达 采用 <编号>；/表达 删 <编号>")
+        yield event.plain_result(_clip_text("\n".join(lines)))
 
     # -------------------- 个人主体层（v3.1.66）--------------------
     #

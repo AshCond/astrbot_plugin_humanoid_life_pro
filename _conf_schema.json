@@ -970,6 +970,158 @@
     "type": "bool",
     "default": true
   },
+  "jargon_enabled": {
+    "description": "群黑话学习",
+    "hint": "在群聊里统计反复出现的说法，达到门槛后请模型判断是不是黑话、是什么意思；回复时只对当前消息里出现的词补一句解释。数据存在 humanoid_core/jargon_<角色>.json。",
+    "type": "bool",
+    "default": true
+  },
+  "jargon_min_occurrences": {
+    "description": "【进阶】黑话候选最少出现次数",
+    "hint": "同一个词在群里出现这么多次才进入释义队列。",
+    "type": "int",
+    "default": 4,
+    "minimum": 2,
+    "maximum": 100,
+    "condition": {
+      "jargon_enabled": true
+    },
+    "collapsed": true,
+    "slider": {
+      "min": 2,
+      "max": 100,
+      "step": 1
+    }
+  },
+  "jargon_min_users": {
+    "description": "【进阶】黑话候选最少说话人数",
+    "hint": "至少这么多个不同的人用过才算群黑话，避免把一个人的口头习惯当群词。",
+    "type": "int",
+    "default": 2,
+    "minimum": 1,
+    "maximum": 50,
+    "condition": {
+      "jargon_enabled": true
+    },
+    "collapsed": true,
+    "slider": {
+      "min": 1,
+      "max": 50,
+      "step": 1
+    }
+  },
+  "jargon_max_inject": {
+    "description": "【进阶】每轮最多解释几条黑话",
+    "hint": "当前消息命中多个词时最多注入几条解释。",
+    "type": "int",
+    "default": 3,
+    "minimum": 1,
+    "maximum": 10,
+    "condition": {
+      "jargon_enabled": true
+    },
+    "collapsed": true,
+    "slider": {
+      "min": 1,
+      "max": 10,
+      "step": 1
+    }
+  },
+  "jargon_daily_limit": {
+    "description": "【进阶】黑话释义每日调用上限",
+    "hint": "每天最多请模型解释几个新词；0=不额外调用。和日程共用每日调用预算。",
+    "type": "int",
+    "default": 6,
+    "minimum": 0,
+    "maximum": 100,
+    "condition": {
+      "jargon_enabled": true
+    },
+    "collapsed": true,
+    "slider": {
+      "min": 0,
+      "max": 100,
+      "step": 1
+    }
+  },
+  "jargon_llm_timeout_seconds": {
+    "description": "【进阶】黑话释义超时(秒)",
+    "hint": "单次黑话释义请求的超时时间。",
+    "type": "int",
+    "default": 30,
+    "minimum": 5,
+    "maximum": 120,
+    "condition": {
+      "jargon_enabled": true
+    },
+    "collapsed": true,
+    "slider": {
+      "min": 5,
+      "max": 120,
+      "step": 5
+    }
+  },
+  "jargon_provider_name": {
+    "description": "【进阶】黑话释义模型",
+    "hint": "黑话释义专用 Provider；留空沿用日程那条模型链。",
+    "type": "string",
+    "_special": "select_provider",
+    "default": "",
+    "condition": {
+      "jargon_enabled": true
+    },
+    "collapsed": true
+  },
+  "jargon_fallback_provider_name": {
+    "description": "【进阶】黑话释义备用模型",
+    "hint": "首选失败时自动切到这个。",
+    "type": "string",
+    "_special": "select_provider",
+    "default": "",
+    "condition": {
+      "jargon_enabled": true
+    },
+    "collapsed": true
+  },
+  "jargon_allow_global_fallback": {
+    "description": "【进阶】黑话释义允许回退全局模型",
+    "hint": "首选和备用都没配时，是否使用 AstrBot 全局默认模型。",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "jargon_enabled": true
+    },
+    "collapsed": true
+  },
+  "style_learning_enabled": {
+    "description": "表达偏好学习",
+    "hint": "从你明确说出的表达纠正里提取偏好（例如「别老说X」「说话自然点」），先进入待采用，/表达 采用后才生效；不改人设、不改权限。",
+    "type": "bool",
+    "default": true
+  },
+  "style_max_inject": {
+    "description": "【进阶】每轮最多注入几条表达偏好",
+    "hint": "已采用的表达偏好最多带几条进提示词。",
+    "type": "int",
+    "default": 5,
+    "minimum": 1,
+    "maximum": 20,
+    "condition": {
+      "style_learning_enabled": true
+    },
+    "collapsed": true,
+    "slider": {
+      "min": 1,
+      "max": 20,
+      "step": 1
+    }
+  },
+  "reply_echo_enabled": {
+    "description": "回复避重提醒",
+    "hint": "记录她最近说过的话，注入时提醒别原样重复；参考 novira 的 echo_guard。",
+    "type": "bool",
+    "default": true
+  },
   "psyche_rumination_threshold": {
     "description": "心事浮出阈值",
     "hint": "心事显著性超过这个值才会浮上来影响发言，默认 0.55。调低=她更爱惦记、更容易提起；调高=更安静克制",

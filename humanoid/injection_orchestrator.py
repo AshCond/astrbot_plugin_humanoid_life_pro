@@ -86,7 +86,18 @@ def build_injection(
     except Exception as exc:
         _log_inject_failure("mind", exc, turn_id)
         mind_block = ""
-    parts = [p for p in (rel_block, mind_block, result) if p]
+    # v5.1.0：群黑话解释 + 表达偏好/回复避重（各自 fail-open）
+    try:
+        jargon_block = core.jargon.inject_block(text) if getattr(core, "jargon", None) else ""
+    except Exception as exc:
+        _log_inject_failure("jargon", exc, turn_id)
+        jargon_block = ""
+    try:
+        style_block = core.style.inject_block(user_id, text) if getattr(core, "style", None) else ""
+    except Exception as exc:
+        _log_inject_failure("style", exc, turn_id)
+        style_block = ""
+    parts = [p for p in (rel_block, mind_block, jargon_block, style_block, result) if p]
     return "\n".join(parts)
 
 

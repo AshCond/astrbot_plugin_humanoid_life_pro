@@ -106,6 +106,12 @@ SETTING_GROUPS: Tuple[Tuple[str, str, Tuple[str, ...], str], ...] = (
         ("weather", "debug"),
         "天气源与调试日志。",
     ),
+    (
+        "learning",
+        "表达与学习",
+        ("jargon", "style", "reply_echo"),
+        "群黑话学习、表达偏好与回复避重：从真实聊天里学说法，采用后才生效。",
+    ),
 )
 
 #: 面板写入动作 -> 处理方法。写错动作名不该静默成功。
