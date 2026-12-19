@@ -241,47 +241,6 @@ class SettingsResetTest(unittest.TestCase):
             self.assertEqual(len(out["data"]["failed"]), len(keys))
 
 
-class MemorySearchTest(unittest.TestCase):
-    def _core(self, items, decisions):
-        exp = SimpleNamespace(
-            read=lambda limit=30: list(items)[:limit],
-            count=lambda: len(items),
-        )
-        dec = SimpleNamespace(
-            recent=lambda limit=8: list(decisions)[:limit],
-            log_book=lambda: SimpleNamespace(pending=lambda n: []),
-        )
-        return SimpleNamespace(experience_store=exp, decision_store=dec)
-
-    def _items(self):
-        return [
-            _Exp("2026-12-01 10:00", "chat", "她跟阿岚聊了雨天", "u1"),
-            _Exp("2026-12-02 10:00", "proactive", "她自己想起要问晚饭", ""),
-            _Exp("2026-12-03 10:00", "chat", "她记住了对方怕冷", "u2"),
-        ]
-
-    def test_search_filters_experience(self):
-        pages = _pages(self._core(self._items(), []))
-        out = pages.memory_payload("r1", q="怕冷")
-        self.assertEqual(out["experience"]["matched"], 1)
-        self.assertEqual(out["experience"]["count"], 3)
-        self.assertEqual(len(out["experience"]["items"]), 1)
-
-    def test_kind_filter(self):
-        pages = _pages(self._core(self._items(), []))
-        out = pages.memory_payload("r1", kind="chat")
-        self.assertEqual(out["experience"]["matched"], 2)
-
-    def test_paging_reports_more(self):
-        pages = _pages(self._core(self._items(), []))
-        out = pages.memory_payload("r1", limit=2)
-        self.assertEqual(out["experience"]["shown"], 2)
-        self.assertTrue(out["experience"]["has_more"])
-        tail = pages.memory_payload("r1", limit=2, offset=2)
-        self.assertEqual(tail["experience"]["shown"], 1)
-        self.assertFalse(tail["experience"]["has_more"])
-
-
 class PanelPageContractTest(unittest.TestCase):
     def setUp(self):
         self.html = PAGE.read_text(encoding="utf-8")
@@ -290,8 +249,10 @@ class PanelPageContractTest(unittest.TestCase):
         for token in ("rel_page", "relSort", "relQ", "rel_search", "state.relQuery"):
             self.assertIn(token, self.html)
 
-    def test_memory_search_wired(self):
-        for token in ("memQ", "mem_page", "mem_search", "state.memQuery"):
+    def test_expression_editor_wired(self):
+        for token in ("expr_jargon_add", "expr_jargon_update", "expr_style_add",
+                      "expr_style_approve", "expression/set", "state.expression",
+                      "renderExpression", 'data-tab="expression"'):
             self.assertIn(token, self.html)
 
     def test_settings_reset_wired(self):

@@ -1,7 +1,7 @@
-"""4.3.18 的回归测试：关系页「显示全部」、统计分母、记忆类型下拉、目标回车。
+"""4.3.18 的回归测试：关系页「显示全部」、统计分母、目标回车。
 
 三条都来自上一轮交付后的读法问题：分页只把几千人切成 50 行，找一个人仍然
-是大海捞针；平均好感的分母没写出来；目标页只能点按钮、记忆没有类型过滤。
+是大海捞针；平均好感的分母没写出来；目标页只能点按钮。
 """
 
 from __future__ import annotations
@@ -88,32 +88,6 @@ class RelationStatsTest(unittest.TestCase):
         html = PAGE.read_text(encoding="utf-8")
         self.assertIn("with_value", html)
         self.assertIn("人有数", html)
-
-
-class MemoryKindTest(unittest.TestCase):
-    def test_kinds_listed_from_data(self):
-        items = [
-            _Exp("2026-12-01 10:00", "chat", "她跟阿岚聊了雨天", "u1"),
-            _Exp("2026-12-02 10:00", "proactive", "她自己想起要问晚饭", ""),
-            _Exp("2026-12-03 10:00", "chat", "她记住了对方怕冷", "u2"),
-        ]
-        out = _pages(_mem_core(items)).memory_payload("r1")
-        self.assertEqual(out["experience"]["kinds"], ["chat", "proactive"])
-
-    def test_kind_filter_keeps_full_list(self):
-        items = [
-            _Exp("2026-12-01 10:00", "chat", "聊天", "u1"),
-            _Exp("2026-12-02 10:00", "proactive", "主动", ""),
-        ]
-        out = _pages(_mem_core(items)).memory_payload("r1", kind="chat")
-        self.assertEqual(out["experience"]["matched"], 1)
-        # 下拉要列全部类型，不能只列过滤后的那一类，否则没法切回去
-        self.assertEqual(out["experience"]["kinds"], ["chat", "proactive"])
-
-    def test_page_has_kind_select(self):
-        html = PAGE.read_text(encoding="utf-8")
-        for token in ("memKind", "mem_kind", "全部类型"):
-            self.assertIn(token, html)
 
 
 class FrontWiringTest(unittest.TestCase):

@@ -71,7 +71,7 @@ function isObj(v) { return v !== null && typeof v === "object"; }
   await call("bootstrap");
   await call("state" + "?role_id=10001&user_id=20002");
   await call("relations" + "?role_id=10001&q=%E5%A8%9C&sort=affection&offset=50&limit=50&all=1");
-  await call("memory" + "?role_id=1&q=a+b&kind=chat&offset=0");
+  await call("expression" + "?role_id=1&q=a+b&kind=chat&offset=0");
   await call("settings/reset", { key: "mood_enabled" });
   console.log(JSON.stringify(seen));
 })().catch(function (e) { console.error("FAIL " + e.message); process.exit(3); });
@@ -110,8 +110,8 @@ class CallEndpointContractTest(unittest.TestCase):
         self.assertEqual(rel["endpoint"], "panel/relations")
         self.assertEqual(rel["params"]["q"], "\u5a1c")
         self.assertEqual(rel["params"]["all"], "1")
-        mem = [row for row in seen if row["endpoint"].endswith("/memory")][0]
-        self.assertEqual(mem["params"]["q"], "a b")
+        expr = [row for row in seen if row["endpoint"].endswith("/expression")][0]
+        self.assertEqual(expr["params"]["q"], "a b")
 
     def test_plain_path_still_works(self):
         seen = self._run()

@@ -138,6 +138,7 @@ class WriteIntimacyEvent(unittest.IsolatedAsyncioTestCase):
 
         async def record_external_memory(self, **kw):
             self.calls.append(kw)
+            return {"ok": True, "state": "stored"}
 
     async def test_it_writes_what_happened_between_them(self):
         bridge = self._Recorder()
@@ -211,6 +212,7 @@ class FlushPendingMemory(unittest.IsolatedAsyncioTestCase):
             self.calls.append(kw)
             if self.fail:
                 raise RuntimeError("超时")
+            return {"ok": True, "state": "stored"}
 
     def _plugin(self, bridge):
         plugin = main_module.HumanoidCore.__new__(main_module.HumanoidCore)

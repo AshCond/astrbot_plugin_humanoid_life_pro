@@ -1,5 +1,15 @@
 # 更新日志
 
+## v5.2.0 — 去掉内置记忆、表达面板可编辑、严格适配记忆插件（2026-12-19）
+
+- **用户可观察**：本插件不再读取、拼接或注入任何长期记忆。「关于TA以前的事」与「TA之前说过…」两类由本插件自己记的摘录全部删除（含 `humanoid/recall.py` 与主人记忆 `master_memory`），上下文里只保留它自己的生活、身体与关系事实。长期记忆只由「我会牢牢记住你」（memory_companion）自己注入。原「记忆」页签改为「表达」页。
+- **改动**：门面 `user` 块的 `said` 固定返回空列表，不再从 state 读取原话摘录；契约 `paths` 删除 `user_said`（主动社交插件缺这个键时按空列表降级，其余字段不变）。`memory_link.py` 改为只写回桥接：不再调用 `compose_context`，不再有 240 字预算和 0.5 秒超时，不缓存读取；只在她生活事件结束、亲密场景收场时调用 `record_external_memory` 写回，写超时默认 8 秒、上限 10 秒，按返回字典 `{ok, state, error_code}` 判定成败，被拒绝时为失败而不是静默成功。桥接解析与能力探测与 memory_companion 2.6.16+ 公开接口对齐（`probe_capability_snapshot()` 校验 `record_external_memory`）。
+- **面板**：新增「表达」页签替换原「记忆」页签。群黑话词库可手动新增/改词与含义/删除（改名也支持），显示待释义队列与观察中的候选并可忽略；表达偏好可按右上角用户 ID 新增、改文本、采用、撤回，显示状态、来源用户与编号。新增接口 `panel/expression`（GET）与 `panel/expression/set`（POST），所有写操作记审计。原 `panel/memory` 及其页面删除。
+- **日志**：黑话学习被每日模型预算挡住时不再在 INFO 刷屏（降为 debug）；删除「每次消息都尝试读取长期记忆」相关日志。
+- **兼容**：与 proactive_social 5.1.2 门面 v3 对接不变；与 memory_companion 2.6.16+ 写回桥接严格按公开接口约定；升级后旧 state 里的 `said` / `master_memory` 数据不再读取也不再写入，可留在原处或清理，不影响运行。
+- **版本**：5.1.0 → 5.2.0；删除配置项 `master_memory_enable`（schema 201 项）；删除 `humanoid/recall.py`。
+- **测试**：全量 `pytest tests -q` —— **RAN 3934 / PASS 3934 / FAIL 0 / ERR 0 / skipped 1（6297 subtests passed，88.80 秒）**。新增 `tests/test_v520_expression_and_memory.py` 18 条覆盖表达面板读写、路由替换、存储方法、配置/标签清理与黑话日志降级；重写记忆桥测试为只写回并按返回字典判断成败。
+
 ## v5.1.0 — 群黑话学习、表达偏好与回复避重（2026-12-18）
 
 - **参考 self_learning 5.0.5 与 novira 1.4.3，把三块缺失的表达能力接进本插件，不改人设、不改权限、不改记忆库边界。**

@@ -972,7 +972,7 @@
   },
   "jargon_enabled": {
     "description": "群黑话学习",
-    "hint": "在群聊里统计反复出现的说法，达到门槛后请模型判断是不是黑话、是什么意思；回复时只对当前消息里出现的词补一句解释。数据存在 humanoid_core/jargon_<角色>.json。",
+    "hint": "在群聊里统计反复出现的说法，达到门槛后请模型判断是不是黑话、是什么意思；回复时只对当前消息里出现的词补一句解释。词库可在面板「表达」页增删改；数据存在 humanoid_core/jargon_<角色>.json。",
     "type": "bool",
     "default": true
   },
@@ -1095,7 +1095,7 @@
   },
   "style_learning_enabled": {
     "description": "表达偏好学习",
-    "hint": "从你明确说出的表达纠正里提取偏好（例如「别老说X」「说话自然点」），先进入待采用，/表达 采用后才生效；不改人设、不改权限。",
+    "hint": "从你明确说出的表达纠正里提取偏好（例如「别老说X」「说话自然点」），先进入待采用，在面板「表达」页或 /表达 采用后才生效；不改人设、不改权限。",
     "type": "bool",
     "default": true
   },
@@ -2144,7 +2144,7 @@
   },
   "master_enabled": {
     "description": "认主（识别谁是主人）",
-    "hint": "模型的上下文里看不到发送者 QQ，人设写「主人是 xxx」它也不知道眼前这个人是不是。开启后在每轮请求里注入身份说明：命中名单给主人的身份与记忆，不命中就明确告诉它「ta 不是你的主人」。名单为空时不会生效。",
+    "hint": "模型的上下文里看不到发送者 QQ，人设写「主人是 xxx」它也不知道眼前这个人是不是。开启后在每轮请求里注入身份说明：命中名单给主人身份说明，不命中就明确告诉它「ta 不是你的主人」。名单为空时不会生效。",
     "type": "bool",
     "default": false,
     "collapsed": true
@@ -2192,16 +2192,6 @@
   "master_answer_question": {
     "description": "被问身份时如实回答",
     "hint": "被问「我是谁」「你主人是谁」时按名单回答。关掉则不给这两类提示。",
-    "type": "bool",
-    "default": true,
-    "condition": {
-      "master_enabled": true
-    },
-    "collapsed": true
-  },
-  "master_memory_enable": {
-    "description": "主人记忆",
-    "hint": "把关于主人的事存进状态，每轮按关键词最多贴 1 条进上下文，不会整段塞 prompt。",
     "type": "bool",
     "default": true,
     "condition": {

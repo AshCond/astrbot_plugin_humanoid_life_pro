@@ -220,10 +220,10 @@ class PayloadDegradeTest(unittest.TestCase):
         pages, cores = _build([_Core()])
         goals = pages.goals_payload("10001")
         self.assertFalse(goals["available"])
-        memory = pages.memory_payload("10001")
-        self.assertTrue(memory["available"])
-        self.assertFalse(memory["experience"]["available"])
-        self.assertFalse(memory["decisions"]["available"])
+        expr = pages.expression_payload("10001")
+        self.assertTrue(expr["available"])
+        self.assertFalse(expr["jargon"]["available"])
+        self.assertFalse(expr["style"]["available"])
 
     def test_export_keeps_going_when_one_block_fails(self):
         pages, cores = _build([_Core()])

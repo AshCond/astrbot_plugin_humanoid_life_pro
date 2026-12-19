@@ -354,8 +354,9 @@ class ContractIdentityOutfitTest(unittest.TestCase):
             paths["user_display_name"], "roles.<bid>.users.<uid>.display_name"
         )
         for legacy in ("user_affection", "user_nickname",
-                       "user_last_interaction", "user_said"):
+                       "user_last_interaction"):
             self.assertIn(legacy, paths, f"旧路径不能丢：{legacy}")
+        self.assertNotIn("user_said", paths, "v5.2.0 起不再承诺维护原话摘录路径")
         for old in ("body", "feelings", "activity", "day", "ongoing", "routine",
                     "dreams", "wake", "event"):
             self.assertIn(old, CONTRACT_CAPABILITIES)
@@ -566,25 +567,18 @@ class FacadeUserBlockTest(unittest.TestCase):
         self.assertEqual(user["call_name"], "阿哲")
         self.assertEqual(user["name_source"], "display_name")
 
-    def test_said_newest_first_and_capped(self):
+    def test_legacy_said_is_not_exposed(self):
         user = self._user()
-        said = user["said"]
-        self.assertEqual(len(said), 5, "最多 5 条")
-        self.assertEqual([row["text"] for row in said],
-                         [f"第{i}句原话" for i in range(5)])
-        self.assertEqual([row["at"] for row in said],
-                         sorted((row["at"] for row in said), reverse=True))
+        self.assertEqual(user["said"], [], "v5.2.0 起门面不再暴露内置原话摘录")
 
-    def test_said_tolerates_junk(self):
+    def test_legacy_said_junk_does_not_break_the_shape(self):
         self.core.scope.update_user("30003", said=[
             {"said": "有时间的", "at": self.now},
             {"said": "没时间的", "at": "坏"},
             {"text": "只有 text 键的", "at": self.now - 5.0},
             "字符串", None, {"said": "   "},
         ])
-        said = self._user(uid="30003")["said"]
-        self.assertEqual([row["text"] for row in said],
-                         ["有时间的", "只有 text 键的", "没时间的"])
+        self.assertEqual(self._user(uid="30003")["said"], [])
 
     def test_attention_is_empty_for_users_without_a_profile(self):
         user = self._user(uid="40004")

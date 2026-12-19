@@ -35,7 +35,6 @@ class _Cfg:
         self.master_impersonation_guard = True
         self.master_deny_claim = True
         self.master_answer_question = True
-        self.master_memory_enable = True
         self.master_alias_enable = False
         self.master_alias_pool = ()
         self.master_absence_enable = True
@@ -163,15 +162,16 @@ class MasterIdentity(unittest.TestCase):
         self.assertEqual(branch, master.BRANCH_CLAIM)
         self.assertIn("不要认", block)
 
-    def test_master_block_carries_identity_and_memory(self):
-        state = {}
+    def test_master_block_carries_identity_without_memory(self):
+        state = {"master_memory": [{"text": "喜欢雨天", "keywords": ["雨天"], "ts": 1.0}]}
         block = master.build_master_block(
             qq="111", state=state, config=_Cfg(), text="在吗",
-            now=1000.0, memory_pick=["喜欢雨天"],
+            now=1000.0,
         )
         self.assertIn("111", block)
-        self.assertIn("喜欢雨天", block)
+        self.assertNotIn("喜欢雨天", block, "主人记忆已删除，状态里的旧数据不该被注入")
         self.assertEqual(state["first_seen"], 1000.0)
+        self.assertFalse(hasattr(master, "pick_memory"))
 
     def test_ids_must_be_digits(self):
         self.assertEqual(master.normalize_masters(["111", "abc", "", "222"]), ["111", "222"])

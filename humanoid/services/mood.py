@@ -20,7 +20,6 @@ from .. import clock as _clock
 from ..data.mood_map import generate_mood_tag, get_mood_label
 from ..jsonx import extract_json_object
 from ..llm import PURPOSE_MOOD, LLMGateway
-from ..recall import MAX_SNIPPETS, note_said, recall_lines
 from ..text_utils import is_placeholder as _is_placeholder
 from ..wording import pick
 from ..role_scope import RoleScope
@@ -1123,25 +1122,6 @@ class MoodService:
         # 纯查询，不建条目（同上：群聊里每人查一次就会留下空壳）。
         return self._scope.peek_user(user_id, "mood_tag", "")
 
-    def said(self, user_id: str) -> list:
-        """隔一段时间采样下来的对方原话。
-
-        只读：走 `peek_user`。这里以前用 `get_user`，而它是**读就建条目**的——注入层
-        每轮都会走到这条路上，于是「被看一眼」就给人留一个永久空壳（`peek_user` 的
-        文档说的正是这件事）。
-        """
-        return self._scope.peek_user(user_id, "said") or []
-
-    def note_said(self, user_id: str, text: str, now: float | None = None) -> list:
-        """按采样规则记一句对方原话。没变化时不写盘。"""
-        fresh = note_said(
-            self.said(user_id), text, self._time() if now is None else now, limit=MAX_SNIPPETS
-        )
-        if fresh == self.said(user_id):
-            return fresh
-        self._scope.set_user(user_id, "said", fresh)
-        return fresh
-
     # 她自己说过的话，以及**对方接没接住**。
     #
     # 以前情绪分析只看得见「用户说了什么」——于是「她说完没人接」和「她说完对方认真
@@ -1152,7 +1132,7 @@ class MoodService:
     SPOKE_DEDUP_SECONDS = 90.0
 
     def spoke(self, user_id: str) -> list:
-        # 同 `said`：只读用 peek，别因为「看一眼她说过什么」就给对方建条目。
+        # 只读用 peek，别因为「看一眼她说过什么」就给对方建条目。
         rows = self._scope.peek_user(user_id, "spoke_log") or []
         # 旧版本把渲染占位符当成她的原话记过账（v3.1.35）：读的时候一律滤掉，
         # 情绪分析与提示词就不会再吃一遍。
@@ -1248,10 +1228,6 @@ class MoodService:
         self._scope.set_user(user_id, "end_intent_at", stamp)
         self._scope.mark_dirty()
         return True
-
-    def recall_lines(self, user_id: str, max_items: int = 2) -> list[str]:
-        """给注入用的一行：TA 之前说过什么。没记过就是空。"""
-        return recall_lines(self.said(user_id), self._time(), max_items=max_items)
 
     def nickname(self, user_id: str) -> str:
         # 纯查询，不建条目：群聊里给每个人查一次称呼，不该因此在状态文件里留下几百个空壳。
