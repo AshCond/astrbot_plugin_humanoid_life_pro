@@ -14,6 +14,8 @@ import re
 import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from ..text_utils import is_unusable_reply
+
 NEW = "new"
 ACTIVE = "active"
 EXPRESSED = "expressed"
@@ -139,11 +141,14 @@ class EventStore:
         # 同一 topic 刚表达过：冷却期内不再生成新的注入事件。
         if self.recently_expressed(user_id, topic_key, moment):
             return None
+        event_text = str(text or "")[:200]
+        if is_unusable_reply(event_text):
+            event_text = ""
         event = {
             "id": hashlib.sha1(f"{topic_key}:{moment}:{kind}".encode("utf-8")).hexdigest()[:12],
             "kind": str(kind or "event"),
             "topic": topic_key,
-            "text": str(text or "")[:200],
+            "text": event_text,
             "state": NEW,
             "ts": moment,
             "expires_at": moment + max(60.0, float(ttl)),
@@ -349,7 +354,7 @@ class EventStore:
     # ── 话题账本 ──────────────────────────────────────────
     def record_topic(self, user_id: str, text: str, now: Optional[float] = None) -> None:
         body = " ".join(str(text or "").split())[:160]
-        if not body:
+        if not body or is_unusable_reply(body):
             return
         moment = _num(now, _num(self._now()))
         rows = self._read(user_id, self.TOPICS_KEY)
@@ -362,7 +367,9 @@ class EventStore:
         rows = self._read(user_id, self.TOPICS_KEY)
         fresh = [
             row for row in rows
-            if _num(row.get("ts"), 0.0) and 0 <= moment - _num(row.get("ts"), 0.0) <= TOPIC_WINDOW_SECONDS
+            if _num(row.get("ts"), 0.0)
+            and 0 <= moment - _num(row.get("ts"), 0.0) <= TOPIC_WINDOW_SECONDS
+            and not is_unusable_reply(str(row.get("text") or ""))
         ]
         return fresh[-max(1, limit):]
 

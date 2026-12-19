@@ -19,6 +19,8 @@ from typing import Any, Optional
 
 from astrbot.api import logger as _logger
 
+from .text_utils import has_stale_gap_mention, is_unusable_reply
+
 _FEEDBACK_PATTERNS = (
     re.compile(r"(?:以后|之后|下次|平时|说话|回复|语气|用词|表达).{0,10}(?:别|不要|不许|少|改|换)"),
     re.compile(r"(?:别|不要|不许)(?:老|总是|一直)?(?:叫|喊|说|用|这么|那么)"),
@@ -65,6 +67,7 @@ class StyleStore:
         self._time = time_source or time.time
         self.path = self._dir / f"style_{_safe_name(self.role_id)}.json"
         self._data = self._load()
+        self._purge_stale_gap_replies()
 
     def _cfg(self, name: str, default: Any) -> Any:
         try:
@@ -104,6 +107,36 @@ class StyleStore:
             self._log.debug(f"[humanoid_life_pro] 表达偏好保存失败: {exc}")
 
     # ---------- 学习 ----------
+    def _purge_stale_gap_replies(self) -> None:
+        """一次性清掉旧回复里“走/离开几个钟头”这类会把旧数字喂回去的样例。"""
+        replies = self._data.get("replies")
+        if not isinstance(replies, dict):
+            return
+        removed = 0
+        for uid, rows in list(replies.items()):
+            if not isinstance(rows, list):
+                continue
+            kept = [
+                row for row in rows
+                if not (
+                    isinstance(row, dict)
+                    and has_stale_gap_mention(str(row.get("text") or ""))
+                )
+            ]
+            removed += len(rows) - len(kept)
+            if kept:
+                replies[uid] = kept
+            else:
+                replies.pop(uid, None)
+        if removed:
+            self._save()
+            try:
+                self._log.debug(
+                    f"[humanoid_life_pro] 清理表达样例里的过期间隔话术：{removed} 条"
+                )
+            except Exception:
+                pass
+
     def observe(self, text: str, user_id: str = "", is_group: bool = False) -> None:
         if not self.enabled():
             return
@@ -143,7 +176,7 @@ class StyleStore:
         if not self.echo_enabled():
             return
         body = str(text or "").strip()
-        if not body:
+        if not body or is_unusable_reply(body) or has_stale_gap_mention(body):
             return
         uid = str(user_id or "")
         replies = self._data.setdefault("replies", {})
@@ -190,9 +223,14 @@ class StyleStore:
             rows = (self._data.get("replies") or {}).get(uid) or []
             recent: list[str] = []
             for row in rows[-6:]:
-                body = str(row.get("text") or "").strip()[:40] if isinstance(row, dict) else ""
-                if body and body not in recent:
-                    recent.append(body)
+                body = str(row.get("text") or "").strip()[:120] if isinstance(row, dict) else ""
+                if (
+                    body
+                    and not is_unusable_reply(body)
+                    and not has_stale_gap_mention(body)
+                    and body not in recent
+                ):
+                    recent.append(body[:40])
             if recent:
                 parts.append(
                     "你最近说过：" + "；".join(recent[-3:]) + "。别原样重复这些开头和句子。"

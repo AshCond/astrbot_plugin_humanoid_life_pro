@@ -28,6 +28,7 @@ import time
 from typing import Any, List, Optional, Sequence, Tuple
 
 from .experience import KIND_PLANNED, KINDS_REAL
+from .text_utils import has_stale_gap_mention, neutralize_stale_gap_mentions
 
 LOG_PREFIX = "[prompt_blocks]"
 
@@ -292,8 +293,9 @@ def _planned_items(core: Any, user_id: str, now: float) -> List[str]:
     rows.sort(key=_at, reverse=True)
     out: List[str] = []
     for rec in rows:
-        what = _text(rec.get("what"), 60)
-        if not what:
+        raw_what = str(rec.get("what") or "")
+        what = _text(raw_what, 60)
+        if not what or has_stale_gap_mention(raw_what):
             continue
         line = _first_person(what)
         if line and not line.startswith("我"):
@@ -336,8 +338,9 @@ def episode_block(core: Any, user_id: str, *, text: str = "") -> str:
     rows.sort(key=_at, reverse=True)
     items: List[str] = []
     for rec in rows:
-        what = _text(rec.get("what"), 80)
-        if not what:
+        raw_what = str(rec.get("what") or "")
+        what = _text(raw_what, 80)
+        if not what or has_stale_gap_mention(raw_what):
             continue
         when = _text(rec.get("when_text"), 20)
         line = _first_person(what)
@@ -369,7 +372,7 @@ def render_blocks(core: Any, user_id: str, *, text: str = "") -> str:
         except Exception as exc:  # noqa: BLE001 - 一段炸了只丢这一段
             _debug(core, f"{LOG_PREFIX} {name} 段取数失败，整段跳过: {exc}")
             continue
-        block = str(block or "").strip()
+        block = neutralize_stale_gap_mentions(str(block or "").strip())
         if block:
             blocks.append(block)
     while blocks and estimate_tokens("\n\n".join(blocks)) > TOTAL_MAX_TOKENS:

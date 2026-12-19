@@ -33,6 +33,8 @@ import tempfile
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
+from .text_utils import is_unusable_reply
+
 LOG_PREFIX_EXP = "[experience]"
 
 KIND_ACTUAL = "actual"
@@ -167,7 +169,7 @@ class ExperienceStore:
         if kind not in KINDS:
             kind = KIND_ACTUAL
         what = _text(what, 160)
-        if not what:
+        if not what or is_unusable_reply(what) or is_unusable_reply(detail):
             return None
         now = _now_or(when)
         record = {
@@ -257,8 +259,12 @@ class ExperienceStore:
                         rec = json.loads(line)
                     except (ValueError, TypeError):
                         continue
-                    if isinstance(rec, dict):
-                        rows.append(rec)
+                    if not isinstance(rec, dict):
+                        continue
+                    if (is_unusable_reply(str(rec.get("what") or ""))
+                            or is_unusable_reply(str(rec.get("detail") or ""))):
+                        continue
+                    rows.append(rec)
         except OSError:
             return []
         if limit and limit > 0:

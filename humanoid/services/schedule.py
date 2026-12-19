@@ -38,7 +38,7 @@ from ..slots import (
     slot_sleeps,
 )
 from ..traits import detect as detect_traits, trait_hints
-from ..text_utils import is_placeholder as _is_placeholder
+from ..text_utils import is_unusable_reply as _is_unusable_reply
 from ..wording import pick
 from .habit import archive_day, habit_lines, history_of, render_habits
 from .life_material import (
@@ -104,7 +104,7 @@ GENERATION_STALL_SECONDS = 600.0
 # v3.1.35 升到 8：再清两处漏网的——`materials_done` 里带设备/物种词的台账，
 # 以及被反复加前缀的「今天上午今天上午…」标题。
 PURGE_KEY = "schedule_purged_v"
-PURGE_VERSION = 10
+PURGE_VERSION = 11
 # 被下一段从中间截断时，剩下的那一小截值不值得留（v3.1.29）。
 # 3 分钟的「把窗户打开」不是一段生活，是拼接留下的碎渣；短于这个数就把整段
 # 撤掉（睡眠段例外：觉不能被删），免得日程里出现「太短」的段。
@@ -4080,10 +4080,10 @@ class ScheduleService:
             if len(kept) != len(done_rows):
                 self._scope.set_self(_MATERIALS_DONE_KEY, kept)
 
-        # `spoke_log` 里的渲染占位符（v3.1.35）：AstrBot 分段流式会把
-        # `(Model response will be rendered here)` 顶在响应对象上，它曾被当成她的
-        # 原话记账、还进了情绪分析。这本账按人存，只能逐人翻；读路径
-        # `mood.spoke()` 也已过滤，这里把脏行真删掉。
+        # `spoke_log` 里的渲染占位符与接口报错文案（v3.1.35 / v5.2.1）：
+        # AstrBot 分段流式会把 `(Model response will be rendered here)` 顶在响应对象上，
+        # 接口失败文案也会被当成她的原话记账、还进了情绪分析。这本账按人存，只能逐人翻；
+        # 读路径 `mood.spoke()` 也已过滤，这里把脏行真删掉。
         try:
             user_ids = list(self._scope.all_user_ids())
         except Exception:
@@ -4097,7 +4097,7 @@ class ScheduleService:
                 for row in rows
                 if not (
                     isinstance(row, dict)
-                    and _is_placeholder(str(row.get("text") or ""))
+                    and _is_unusable_reply(str(row.get("text") or ""))
                 )
             ]
             if len(kept) != len(rows):

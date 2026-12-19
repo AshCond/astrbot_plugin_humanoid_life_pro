@@ -44,11 +44,18 @@ import hashlib
 import json
 import math
 import os
+import re
 import tempfile
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+from .text_utils import (
+    contains_gap_duration,
+    is_unusable_reply,
+    neutralize_gap_durations,
+)
 
 # 心理层自己的常量——不进 config（保持增强的最小面），想调就是改这里。
 JOURNAL_FILE = "psyche_journal.jsonl"
@@ -73,7 +80,8 @@ RUMINATION_THRESHOLD = 0.55
 # 夜里（调用方本地小时 22-5）反刍加成。
 NIGHT_BOOST = 0.18
 # 每轮自然衰减：心事显著性每天乘这个数（没被提起就慢慢淡）。
-SIGNIFICANCE_DAILY_DECAY = 0.88
+# 0.88 太慢，叠加回显涨价后长期卡在 0.98~1.0；0.80 让不更新的旧事几天内确实淡下去。
+SIGNIFICANCE_DAILY_DECAY = 0.80
 # 需求 deficit 每天自然回落（被满足后不会一直惦记）。
 NEED_DAILY_RECOVERY = 0.10
 
@@ -81,6 +89,24 @@ NEED_DAILY_RECOVERY = 0.10
 JOURNAL_MAX = 400
 # 一次注入最多带几条心理句。
 INJECT_MAX_LINES = 2
+
+# 活跃心事上限：同语义合并后仍超出时按显著性淘汰（只标 resolved，不删 key）。
+MAX_ACTIVE_CONCERNS = 8
+# 同一条心事因回显涨显著性的次数上限；涨满后只更新 last_echo。
+ECHO_BOOST_LIMIT = 3
+ECHO_BOOST_STEP = 0.15
+# 回显后的抑制窗口：24 小时内重算时打 0.35 折，随后 48 小时线性恢复。
+ECHO_SUPPRESS_HOURS = 24.0
+ECHO_RECOVER_HOURS = 48.0
+# 同语义合并阈值（字符重叠系数）：如「四个钟头没回」与「四小时没回」归一化后合并。
+CONCERN_SIMILARITY = 0.36
+_CONCERN_STOP_CHARS = frozenset(
+    "他她它的了是我你不在有和就都吗呢啊吧么这那要会能说个没被把给让着过又还挺太真还只"
+)
+_GAP_CONCERN_WORDS = (
+    "没吭声", "没回", "没理", "消失", "去哪", "哪去", "交代", "糊弄",
+    "不告而别", "找不到", "联系不上", "没消息",
+)
 
 
 def _now() -> float:
@@ -97,6 +123,39 @@ def _safe_float(value: Any, default: float = 0.0) -> float:
     except (TypeError, ValueError):
         return default
     return f if math.isfinite(f) else default
+
+
+def _concern_chars(text: str) -> set:
+    """用于同义词判定的内容字符集（去掉常见虚词，时间词先归一成「很久」）。"""
+    normalized = neutralize_gap_durations(str(text or ""))
+    return {
+        ch for ch in normalized
+        if ch not in _CONCERN_STOP_CHARS
+        and (ch.isalnum() or "\u4e00" <= ch <= "\u9fff")
+    }
+
+
+def _concerns_similar(a: "Concern", b: "Concern") -> bool:
+    """同一件事的粗判：触发词有交集，或归一化后内容字符重叠够高。"""
+    ta = {str(t).strip().lower() for t in (a.triggers or []) if len(str(t).strip()) >= 2}
+    tb = {str(t).strip().lower() for t in (b.triggers or []) if len(str(t).strip()) >= 2}
+    if ta & tb:
+        return True
+    ca, cb = _concern_chars(a.text), _concern_chars(b.text)
+    if not ca or not cb:
+        return False
+    shared = ca & cb
+    if len(shared) < 2:
+        return False
+    return len(shared) / min(len(ca), len(cb)) >= CONCERN_SIMILARITY
+
+
+def is_gap_concern(concern: "Concern") -> bool:
+    """Whether a concern is about a time gap / unanswered absence."""
+    text = str(getattr(concern, "text", "") or "")
+    if contains_gap_duration(text):
+        return True
+    return any(word in text for word in _GAP_CONCERN_WORDS)
 
 
 # ---------------------------------------------------------------------------
@@ -132,13 +191,13 @@ class Entry:
         if not isinstance(raw, dict):
             return None
         text = str(raw.get("text") or "").strip()
-        if not text:
+        if not text or is_unusable_reply(text):
             return None
         source_kind = str(raw.get("source_kind") or "legacy_unattributed")
         if source_kind not in ("model_internal", "legacy_unattributed"):
             source_kind = "legacy_unattributed"
         return Entry(
-            text=text,
+            text=neutralize_gap_durations(text),
             role_id=str(raw.get("role_id") or "").strip(),
             user_id=str(raw.get("user_id") or "").strip(),
             kind=str(raw.get("kind") or "self"),
@@ -166,6 +225,8 @@ class Concern:
     pull_toward: str = ""          # 想靠近的理由
     pull_away: str = ""            # 想退开的理由
     resolved: bool = False
+    # 因回显涨显著性的次数（涨满 ECHO_BOOST_LIMIT 后不再上涨）。
+    echo_boost_count: int = 0
     # 被相似话题戳到的关键词（模型生成时给）
     triggers: List[str] = field(default_factory=list)
 
@@ -178,20 +239,25 @@ class Concern:
             return None
         key = str(raw.get("key") or "").strip()
         text = str(raw.get("text") or "").strip()
-        if not key or not text:
+        if not key or not text or is_unusable_reply(text):
             return None
         triggers = raw.get("triggers") or []
         if not isinstance(triggers, (list, tuple)):
             triggers = []
+        try:
+            echo_boost_count = max(0, int(raw.get("echo_boost_count", 0) or 0))
+        except (TypeError, ValueError):
+            echo_boost_count = 0
         return Concern(
             key=key,
-            text=text,
+            text=neutralize_gap_durations(text),
             ts=_safe_float(raw.get("ts"), _now()),
             last_echo=_safe_float(raw.get("last_echo"), 0.0),
             significance=_clamp(_safe_float(raw.get("significance"), 0.6), 0.0, 1.0),
             pull_toward=str(raw.get("pull_toward") or ""),
             pull_away=str(raw.get("pull_away") or ""),
             resolved=bool(raw.get("resolved", False)),
+            echo_boost_count=echo_boost_count,
             triggers=[str(t) for t in triggers if str(t).strip()][:8],
         )
 
@@ -313,10 +379,51 @@ class PsycheState:
         return name, self.needs[name]
 
     # ---- 心事 ----
+    @staticmethod
+    def _merge_concern(keep: Concern, incoming: Concern) -> None:
+        """同主题合并：保留旧 key 与回显状态，避免换 key 变成第二条。"""
+        keep.significance = max(keep.significance, incoming.significance)
+        keep.ts = max(keep.ts, incoming.ts)
+        keep.triggers = list(dict.fromkeys(
+            [str(t) for t in keep.triggers if str(t).strip()]
+            + [str(t) for t in incoming.triggers if str(t).strip()]
+        ))[:8]
+        if not keep.pull_toward:
+            keep.pull_toward = incoming.pull_toward
+        if not keep.pull_away:
+            keep.pull_away = incoming.pull_away
+
+    def _trim_concerns(self) -> None:
+        live = [c for c in self.concerns.values() if not c.resolved]
+        overflow = len(live) - MAX_ACTIVE_CONCERNS
+        if overflow <= 0:
+            return
+        # 显著性最低、最陈旧的先淘汰；标 resolved 保留 key，避免旧 journal 引用悬空。
+        live.sort(key=lambda c: (c.significance, c.ts))
+        for c in live[:overflow]:
+            c.resolved = True
+            c.significance = 0.0
+
     def add_concern(self, concern: Concern) -> None:
         if concern.resolved:
             return
+        concern.text = neutralize_gap_durations(str(concern.text or "").strip())
+        if not concern.text or is_unusable_reply(concern.text):
+            return
+        existing = self.concerns.get(concern.key)
+        if existing is not None and not existing.resolved:
+            self._merge_concern(existing, concern)
+            self._trim_concerns()
+            return
+        for other in self.concerns.values():
+            if other.resolved:
+                continue
+            if _concerns_similar(other, concern):
+                self._merge_concern(other, concern)
+                self._trim_concerns()
+                return
         self.concerns[concern.key] = concern
+        self._trim_concerns()
 
     def resolve_concern(self, key: str) -> None:
         c = self.concerns.get(key)
@@ -330,27 +437,38 @@ class PsycheState:
     # ---- 反刍：此刻哪件事该浮上来 ----
     def ruminating(self, *, local_hour: int = 12, text: str = "",
                    body_modulation: float = 0.0,
-                   now: float | None = None) -> List[Concern]:
+                   now: float | None = None,
+                   blocked_keys: Optional[Iterable[str]] = None) -> List[Concern]:
         """返回此刻够格浮上来的心事（最多 INJECT_MAX_LINES 条）。
 
         显著性 × 时间成熟 × 夜间加成 × 话题戳中 × 身体调制 − 刚提过的抑制。
         body_modulation：正数=清醒有精力（更想得动），负数=困/累（不想纠结）。
+        blocked_keys：本轮被复读护栏拦下、直接不进注入的 concern key。
         """
         now = now if now is not None else _now()
         night = 1.0 if (local_hour >= 22 or local_hour < 5) else 0.0
+        blocked = {str(k) for k in (blocked_keys or ()) if str(k)}
         out: List[Tuple[float, Concern]] = []
         for c in self.active_concerns():
+            if c.key in blocked:
+                continue
             age = max(0.0, now - c.ts) / 3600.0
             mature = 1.0 - math.exp(-age / 6.0)          # 6 小时内逐渐「成熟」
             since_echo = (now - c.last_echo) / 3600.0 if c.last_echo else 999.0
-            fresh = 0.0 if since_echo < 1.0 else min(1.0, since_echo / 12.0)
+            # 回显冷却：24 小时内打 0.35 折，之后 48 小时线性恢复到 1。
+            if since_echo < ECHO_SUPPRESS_HOURS:
+                fresh = 0.0
+            elif since_echo < ECHO_SUPPRESS_HOURS + ECHO_RECOVER_HOURS:
+                fresh = (since_echo - ECHO_SUPPRESS_HOURS) / ECHO_RECOVER_HOURS
+            else:
+                fresh = 1.0
             topic = 0.0
             if text:
                 low = text.lower()
                 topic = 0.25 if any(t and t.lower() in low for t in c.triggers) else 0.0
             score = c.significance * mature + night * NIGHT_BOOST + topic
             score += body_modulation * 0.10
-            score *= (0.5 + 0.5 * fresh)                 # 刚提过就压住，别连着念叨
+            score *= (0.35 + 0.65 * fresh)                # 刚提过就压住，别连着念叨
             if score >= getattr(self, "rumination_threshold", RUMINATION_THRESHOLD):
                 out.append((score, c))
         out.sort(key=lambda x: x[0], reverse=True)
@@ -361,7 +479,10 @@ class PsycheState:
         c = self.concerns.get(key)
         if c:
             c.last_echo = now
-            c.significance = _clamp(c.significance + 0.15, 0.0, 1.0)
+            # 回显涨价限次：同一件事反复被想起时不再无限加码。
+            if c.echo_boost_count < ECHO_BOOST_LIMIT:
+                c.significance = _clamp(c.significance + ECHO_BOOST_STEP, 0.0, 1.0)
+                c.echo_boost_count += 1
 
     # ---- 心智理论 ----
     def update_view(self, traits: Sequence[Any] = (), expectation: Any = None,
@@ -454,7 +575,8 @@ class PsycheState:
     # ---- 注入文本（只做「选中哪几句」的拼装，文字本身是生成的）----
     def urge_to_speak(self, *, local_hour: int = 12, text: str = "",
                        body_modulation: float = 0.0,
-                       now: float | None = None) -> str:
+                       now: float | None = None,
+                       blocked_keys: Optional[Iterable[str]] = None) -> str:
         """此刻她「自己想说」的一句，来自反刍/需求/误判——不是插件排的由头。
 
         与 `injection_lines` 的区别：injection 只拼「够格浮上来的心事」；urge 看的是
@@ -473,6 +595,7 @@ class PsycheState:
         lines = self.injection_lines(
             local_hour=local_hour, text=text,
             body_modulation=body_modulation, now=now,
+            blocked_keys=blocked_keys,
         )
         if not lines:
             return ""
@@ -481,7 +604,8 @@ class PsycheState:
 
     def injection_lines(self, *, local_hour: int = 12, text: str = "",
                         body_modulation: float = 0.0,
-                        now: float | None = None) -> List[str]:
+                        now: float | None = None,
+                        blocked_keys: Optional[Iterable[str]] = None) -> List[str]:
         """拿反刍到的心事 + 最欠的需求，拼成第一人称的轻提示。
 
         这些文字都是模型自己之前生成的 concern.text，psyche 只负责「把哪句递上去」。
@@ -490,8 +614,13 @@ class PsycheState:
         now = now if now is not None else _now()
         lines: List[str] = []
         for c in self.ruminating(local_hour=local_hour, text=text,
-                                 body_modulation=body_modulation, now=now):
-            lines.append(c.text)
+                                 body_modulation=body_modulation, now=now,
+                                 blocked_keys=blocked_keys):
+            # 旧心事里的具体时长数字不能当“当前事实”喂回模型；统一压成「很久」。
+            line = neutralize_gap_durations(str(c.text or "").strip())
+            if not line or is_unusable_reply(line):
+                continue
+            lines.append(line)
 
         # Peer-view hypotheses remain internal and are not projected as reply hints.
         return lines[:getattr(self, "inject_max_lines", INJECT_MAX_LINES)]
@@ -644,6 +773,11 @@ class PsycheStore:
             return False
         if not str(entry.user_id or "").strip():
             return False
+        if is_unusable_reply(entry.text):
+            return False
+        entry.text = neutralize_gap_durations(entry.text)
+        entry.then = neutralize_gap_durations(entry.then)
+        entry.now_view = neutralize_gap_durations(entry.now_view)
         entry.role_id = self.role_id
         self.journal.append(entry)
         self.journal = self.journal[-JOURNAL_MAX:]
@@ -677,6 +811,8 @@ class PsycheStore:
 def worth_recording(user_text: str, her_reply: str = "", *,
                     mood_shift: float = 0.0) -> bool:
     """这一轮值不值得写一条：有情绪波动、有自我暴露、有关于对方的新信息。"""
+    if is_unusable_reply(her_reply):
+        return False
     if mood_shift >= 0.25:
         return True
     blob = f"{user_text} {her_reply}"
@@ -743,6 +879,8 @@ class PsycheWriter:
                          body_tag: str = "", local_hour: int = 12) -> bool:
         """生成并落盘一条心理记录。返回是否真的写了。失败一律吞掉（增强不能拖累主链路）。"""
         if self.gateway is None:
+            return False
+        if is_unusable_reply(her_reply):
             return False
         st = self.store.state(user_id)
         now = self._time()
@@ -828,12 +966,14 @@ class PsycheWriter:
         reframe = data.get("reframe")
         if isinstance(reframe, dict):
             key = str(reframe.get("key") or "").strip()
-            if key:
-                st.reframe(key, str(reframe.get("now_view") or ""), now=now)
+            now_view = str(reframe.get("now_view") or "").strip()
+            if key and now_view and not is_unusable_reply(now_view):
+                now_view = neutralize_gap_durations(now_view)
+                st.reframe(key, now_view, now=now)
                 self.store.append_entry(Entry(
-                    text=str(reframe.get("now_view") or ""), kind="reframe",
+                    text=now_view, kind="reframe",
                     role_id=self.store.role_id, user_id=str(user_id),
-                    ts=now, concern_key=key, now_view=str(reframe.get("now_view") or ""),
+                    ts=now, concern_key=key, now_view=now_view,
                     source_kind="model_internal", source_text=source_text,
                 ))
                 wrote = True
@@ -846,7 +986,8 @@ class PsycheWriter:
             wrote = True
         # 自述 entry
         entry_text = str(data.get("entry") or "").strip()
-        if entry_text:
+        if entry_text and not is_unusable_reply(entry_text):
+            entry_text = neutralize_gap_durations(entry_text)
             self.store.append_entry(Entry(
                 text=entry_text, kind="self", ts=now,
                 role_id=self.store.role_id, user_id=str(user_id),

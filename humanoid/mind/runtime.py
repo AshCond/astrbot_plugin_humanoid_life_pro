@@ -14,13 +14,20 @@ from typing import Any, Dict, List, Optional
 
 from .emotions import EmotionRuntime
 from .events import ACTIVE, EXPRESSED, EventStore
+from ..text_utils import neutralize_stale_gap_mentions
 
 # 「四个小时去哪了」这类追问：命中时说明模型正在复读时间间隔。
+# 放宽标点间隔与常见措辞（「出去了四个钟头，倒先问起我冷不冷」
+# 「那四个小时的事糊弄过去」都要能命中）。
 _GAP_QUESTION = re.compile(
-    r"(\d+|几|四|三|两|一|半|那|这)?个?(小时|钟头|分钟)[^。！？]{0,12}"
-    r"(去哪|哪去|干嘛|干什么|没吭声|没回|没说话|消失|不见|交代|去哪了)"
+    r"(\d+|[零一二两三四五六七八九十百半几那这]+)?个?多?(小时|钟头|分钟|天)[^。！？\n]{0,24}"
+    r"(去哪|哪去|干嘛|干什么|没吭声|没回|没说话|消失|不见|交代|问起|追问|盘问|"
+    r"糊弄|不打自招|说清|解释|提起|提过|联系不上|找不到)"
 )
-_GAP_TOPIC_WORDS = ("没吭声", "到底去哪", "去哪了", "消失", "没回我", "没理我", "交代")
+_GAP_TOPIC_WORDS = (
+    "没吭声", "到底去哪", "去哪了", "消失", "没回我", "没理我", "交代",
+    "糊弄过去", "糊弄", "不打自招", "没交代", "问起我", "追问我",
+)
 
 _DIRECTION_BY_KIND = {
     "share": "分享一件自己的小事",
@@ -84,11 +91,14 @@ class MindRuntime:
             gap = 0.0
         if gap >= 300.0 and not is_group:
             # 时间间隔只作为参数：进情绪、进事件账本，不生成要念出来的句子。
+            # 事件文本/payload 带这次真实间隔的统一说法，旧心事不再充当数字来源。
+            gap_text = _gap_text(gap)
             self.events.add(
                 user_id, "return_gap", topic="return_gap",
+                text=f"TA这次隔了{gap_text}才回来",
                 now=moment, ttl=1800.0,
                 importance=min(0.9, 0.35 + gap / 43200.0),
-                payload={"gap_seconds": gap},
+                payload={"gap_seconds": gap, "gap_text": gap_text},
             )
             if gap >= 1800.0:
                 self.emotions.feel(
@@ -159,11 +169,17 @@ class MindRuntime:
         except Exception:
             return ""
 
+    def gap_repeat_guard(self, user_id: str, now: Optional[float] = None) -> str:
+        """Public wrapper: whether recent outbound topics already dwell on the gap."""
+        moment = float(now) if now is not None else float(self._now())
+        return self._repeat_guard(user_id, moment)
+
     def _repeat_guard(self, user_id: str, now: float) -> str:
         try:
             topics = self.events.recent_topics(user_id, now, limit=3)
         except Exception:
             return ""
+        # 三条都查；以前首条非空就 break，等于只看最近 1 条。
         for row in reversed(topics):
             text = str(row.get("text") or "")
             if not text:
@@ -173,7 +189,6 @@ class MindRuntime:
                     "我前面已经追问过 TA 隔了多久没说话，对方没有正面回答；"
                     "这件事先放下，除非 TA 自己提起，不要在下一条里重复这个时间。"
                 )
-            break
         return ""
 
     def expression_context(
@@ -197,7 +212,7 @@ class MindRuntime:
             return ""
         moment = float(now) if now is not None else float(self._now())
         lines = ["【本轮主动表达参考｜内部上下文，不是台词】"]
-        lines.append("起念依据：" + summary[:120])
+        lines.append("起念依据：" + neutralize_stale_gap_mentions(summary[:120]))
         kind = str(meta.get("kind") or "").strip()
         direction = _DIRECTION_BY_KIND.get(kind, "")
         if direction:
@@ -271,7 +286,11 @@ class MindRuntime:
                 if self.events.similar_to_recent(user_id, text, moment):
                     self.events.release(user_id, turn, [str(event.get("id") or "")], moment)
                     continue
-                lines.append(f"还没说出口的一件事：{text[:120]}（这一轮可以说一次，说完就放下）")
+                lines.append(
+                    "还没说出口的一件事："
+                    + neutralize_stale_gap_mentions(text[:120])
+                    + "（这一轮可以说一次，说完就放下）"
+                )
         except Exception:
             pass
         if not is_group:

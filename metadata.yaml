@@ -9,7 +9,7 @@ desc: |
   本版与市场版是同一个插件的两半：插件 ID 不同（本版 astrbot_plugin_humanoid_life_pro），但数据目录与市场版共用（`plugin_data/humanoid_core/`），从市场版换过来或换回去时身体、情绪、关系、日程直接接上；4.3.2 及更早的 Pro 版数据在 `plugin_data/humanoid_pro/`，首次启动自动迁移。请只安装一个，不要同时启用。市场版仓库：https://github.com/AshCond/astrbot_plugin_humanoid_life （插件 ID astrbot_plugin_humanoid_life）。之所以分成两版：市场版面向公开分发、按插件市场的展示规范收敛措辞，Pro 版面向自行部署、保留完整表达，两个目标无法在同一个包里同时成立；两版独立维护、各自递增版本，状态机与安全判定共用同一套代码。
 
   亲密场景默认关闭，需要时再开。长期记忆由专门的记忆插件负责，本插件只写回事件，不读取也不注入记忆内容。
-version: 5.2.0
+version: 5.2.2
 author: 娜莉灵
 repo: https://github.com/AshCond/astrbot_plugin_humanoid_life_pro
 astrbot_version: ">4.27.5"

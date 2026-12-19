@@ -9,6 +9,7 @@ import time
 from typing import Any, Mapping, Optional
 
 from .state import seed_cycle_day
+from .text_utils import has_stale_gap_mention, is_unusable_reply
 from . import psyche as _psyche
 from . import __version__
 from . import decision as _decision
@@ -1482,6 +1483,26 @@ class HumanoidCoreInstance:
         except Exception:
             return 0.0
 
+    def _gap_blocked_concern_keys(self, user_id: str, now: float) -> set:
+        """复读护栏命中时，本轮拦下所有“间隔/失联”主题的 concern。"""
+        try:
+            mind = getattr(self, "mind", None)
+            if mind is None or not mind.enabled():
+                return set()
+            guard = getattr(mind, "gap_repeat_guard", None)
+            if not callable(guard) or not guard(user_id, now):
+                return set()
+            store = getattr(self, "psyche_store", None)
+            if store is None:
+                return set()
+            st = store.state(user_id)
+            return {
+                c.key for c in st.active_concerns()
+                if _psyche.is_gap_concern(c)
+            }
+        except Exception:
+            return set()
+
     def psyche_injection(self, user_id: str, *, text: str = "") -> str:
         """本轮该递给模型的心理轻提示（她惦记的事 / 看错的人）。
 
@@ -1495,18 +1516,22 @@ class HumanoidCoreInstance:
             now = self.now_epoch()
             st = store.state(user_id)
             st.decay(now)
+            hour = int(self.clock.now().hour)
+            blocked = self._gap_blocked_concern_keys(user_id, now)
             lines = st.injection_lines(
-                local_hour=int(self.clock.now().hour),
+                local_hour=hour,
                 text=text,
                 body_modulation=self._psyche_body_modulation(),
                 now=now,
+                blocked_keys=blocked,
             )
             if not lines:
                 return ""
             # 记下这轮反刍到的心事（抑制连着念叨 + 回涨显著性）
             for c in st.ruminating(
-                local_hour=int(self.clock.now().hour), text=text,
+                local_hour=hour, text=text,
                 body_modulation=self._psyche_body_modulation(), now=now,
+                blocked_keys=blocked,
             ):
                 st.note_echo(c.key, now=now)
             store.save_state()
@@ -1531,9 +1556,11 @@ class HumanoidCoreInstance:
             st = store.state(user_id)
             st.decay(now)
             hour = int(self.clock.now().hour)
+            blocked = self._gap_blocked_concern_keys(user_id, now)
             urge = st.urge_to_speak(
                 local_hour=hour, text=text,
                 body_modulation=self._psyche_body_modulation(), now=now,
+                blocked_keys=blocked,
             )
             return "" if not urge else "\n\n" + _psyche.URGE_MARK + "\n" + urge + "。"
         except Exception as exc:
@@ -1625,11 +1652,14 @@ class HumanoidCoreInstance:
         for row in rows or []:
             if not isinstance(row, dict):
                 continue
+            what = str(row.get("what", "") or "")
+            if has_stale_gap_mention(what):
+                continue
             out.append(
                 {
                     "id": str(row.get("id", "") or ""),
                     "kind": str(row.get("kind", "") or ""),
-                    "what": str(row.get("what", "") or ""),
+                    "what": what,
                     "when_text": str(row.get("when_text", "") or ""),
                 }
             )
@@ -1980,11 +2010,13 @@ class HumanoidCoreInstance:
         """
         if not self._self_model_on():
             return
+        reply = (her_reply or "").strip()
+        if not reply or is_unusable_reply(reply):
+            return
         store = getattr(self, "experience_store", None)
         if store is not None:
             try:
                 said = (user_text or "").strip()
-                reply = (her_reply or "").strip()
                 if len(said) >= 12 or len(reply) >= 40:
                     # 层 B：这一轮的原话，只服务这个人。
                     store.add(
@@ -2158,6 +2190,8 @@ class HumanoidCoreInstance:
         """
         writer = getattr(self, "psyche_writer", None)
         if writer is None:
+            return
+        if is_unusable_reply(her_reply):
             return
         try:
             body_tag = ""
@@ -2430,7 +2464,7 @@ class HumanoidCoreInstance:
             self._scope.set_self("_last_signal_spoke_at", at)
         except Exception:
             return
-        if not text:
+        if not text or is_unusable_reply(text):
             return
         try:
             readable = self.mood.readable(
@@ -2561,6 +2595,10 @@ class HumanoidCoreInstance:
         if not user_id:
             return
         try:
+            if is_unusable_reply(text):
+                if turn_id:
+                    self.mind.release_turn(user_id, turn_id, now)
+                return
             if sent_ok and turn_id:
                 self.mind.observe_outbound(
                     user_id, text, now, turn_id=turn_id, commit=True
@@ -2595,7 +2633,7 @@ class HumanoidCoreInstance:
         """
         cfg = self.config
         body = str(text or "").strip()
-        if not body:
+        if not body or is_unusable_reply(body):
             return
         if self.style is not None:
             try:

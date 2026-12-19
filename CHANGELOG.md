@@ -1,5 +1,25 @@
 # 更新日志
 
+## v5.2.2 — 堵住提示词里仍在回喂的旧间隔（2026-12-20）
+
+- **用户可观察**：她不再从“你最近说过”的旧回复样例、近期经历块或请求上下文里反复读到“你这一走就是四个钟头”这类过期时长；每轮请求都会明确当前会话间隔，并声明历史消息与旧心事里的具体时长已经过期。
+- **改动**：`humanoid/text_utils.py` 新增按“离开/回来”语境判断的 `has_stale_gap_mention` / `neutralize_stale_gap_mentions`；`style_learning.py` 清理并跳过含旧间隔的回复样例；`prompt_blocks.py` 与 `core_instance.py` 的近期经历、起念/自我反思候选跳过这类经历；`mind/runtime.py` 对投影与表达参考中的文本中和；`main.py` 的 `show_input_state` 追加 `【时间间隔口径】`，规定提到 TA 离开或回来多久时只使用本轮给出的间隔，没有给出就不报具体数字。
+- **原因**：上一版只处理了心事与主动消息证据，但 `style_persona-id____.json` 里仍有 3 条旧回复被每轮当作声音样例注入，`experience` 里的旧对话也会进入近事与反思候选；AstrBot 自己的会话上下文同样保留着旧助手回复，模型仍可能照抄。
+- **理由**：沿用“模型输出原样过钩子”的边界，不改写、不截断模型回复，只从记忆样例、经历读取和请求注入三处切断旧数字的回喂；按离开/回来语境中和，保留“昨晚只睡了四个钟头”这类正常句子。
+- **边界**：不改配置项，不改 `req.contexts` 与模型输出；清理仅限风格样例里的过期间隔条目；`experience` / `psyche_journal` 原文件不整份重写，只在提示装配侧跳过或中和。
+- **版本**：5.2.1 → 5.2.2。
+- **测试**：全量 `pytest tests -q` —— **RAN 3952 / PASS 3952 / FAIL 0 / ERR 0 / skipped 1（6297 subtests passed，76.93 秒）**。新增 `tests/test_v522_gap_sources.py` 3 条，并在 `test_main_integration.py` 增加时间口径断言。
+
+## v5.2.1 — 修复“四个钟头”复读与报错文案污染（2026-12-20）
+
+- **用户可观察**：同一件“隔了多久没回来”的心事不再按不同 key 反复存档，活跃心事超过 8 条时淘汰显著性最低的；回显涨价限 3 次、回显后 24 小时内不再被夜间反刍顶上来，衰减从每天 ×0.88 调到 ×0.80；旧心事里的具体时长统一改写为“隔了很久”，`return_gap` 事件同步写入本次真实间隔。接口报错（如“全局联系错误，稍后或等待”）不再被她记成说过的话，不进入 `spoke_log`、`mind_topics`、psyche、experience、风格样本与 CCB 账。
+- **改动**：`add_concern` 增加同义词合并与上限淘汰；`note_echo` 限次；`decay` 加快；`ruminating` 扩大回显抑制窗口并支持 `blocked_keys`；新增 `text_utils.is_unusable_reply` / `neutralize_gap_durations` / `contains_gap_duration`；`_repeat_guard` 检查最近 3 条 topic 并扩宽间隔追问正则；`return_gap` 事件带 `gap_text`；各记录入口统一过滤框架报错/占位符，读取旧数据时同规则过滤。
+- **原因**：同一件间隔事件被模型用不同 key 存成多条 concern，回显上涨大于自然衰减，夜间加成让旧心事长期卡在注入阈值之上；原 `_repeat_guard` 在首条非空 topic 后 `break`，实际只看 1 条；旧 concern 的具体时长被模型当作当前事实引用。接口失败文案没有过滤，被多个落库路径当成她的发言写进状态。
+- **理由**：在写入端按固定报错文案判定，不按“像报错”猜；读取端再滤一次，旧盘数据（不删原文件）也不会继续喂回模型；`spoke_log` 的已有脏行由 PURGE_VERSION 11 清理。间隔数字由当轮 `【Core会话间隔】` 和 `return_gap` payload 提供，旧心事只保留“隔了很久”。
+- **边界**：不改既有配置项；不删除旧 state/journal/experience 文件，只过滤读取与之后写入；`_repeat_guard` 命中时不向模型注入间隔主题 concern，但不会清除其它主题。
+- **版本**：5.2.0 → 5.2.1。
+- **测试**：全量 `pytest tests -q` —— **RAN 3949 / PASS 3949 / FAIL 0 / ERR 0 / skipped 1（6297 subtests passed，136.70 秒）**。新增 `tests/test_v521_parrot_fix.py` 15 条覆盖同义合并与淘汰、回显限次与抑制、三条 topic 护栏、`gap_text`、数字中和、报错文案过滤。
+
 ## v5.2.0 — 去掉内置记忆、表达面板可编辑、严格适配记忆插件（2026-12-19）
 
 - **用户可观察**：本插件不再读取、拼接或注入任何长期记忆。「关于TA以前的事」与「TA之前说过…」两类由本插件自己记的摘录全部删除（含 `humanoid/recall.py` 与主人记忆 `master_memory`），上下文里只保留它自己的生活、身体与关系事实。长期记忆只由「我会牢牢记住你」（memory_companion）自己注入。原「记忆」页签改为「表达」页。

@@ -619,6 +619,8 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
         content = injected_text(req)
         self.assertIn("【Core会话间隔】", content)
         self.assertIn("相隔 37 秒", content)
+        self.assertIn("【时间间隔口径】", content)
+        self.assertIn("历史消息", content)
         await self.star.show_input_state(event, req)
         self.assertEqual(injected_text(req), content)
         req.extra_user_content_parts.clear()

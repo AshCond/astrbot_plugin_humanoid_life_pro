@@ -77,7 +77,7 @@ from .humanoid import memory_link
 from .humanoid.services import master_aware as _master
 from .humanoid.datadir import adopt_legacy_data
 from .humanoid.panel_api import PanelApi
-from .humanoid.text_utils import is_placeholder
+from .humanoid.text_utils import is_unusable_reply
 from .humanoid.mind import aso_bridge
 
 DATA_SUBDIR = ("plugin_data", "humanoid_core")
@@ -1536,7 +1536,7 @@ def _response_text(response: Any) -> str:
         # 分段流式时 `completion_text` 会被占位文本顶住（「(Model response will be
         # rendered here)」）。那不是她说的话，以前它一路进了 `spoke_log`、情绪分析
         # 和提示词（v3.1.35 修）。遇到占位符就当这一项没取到，继续往下找。
-        if isinstance(value, str) and value.strip() and not is_placeholder(value):
+        if isinstance(value, str) and value.strip() and not is_unusable_reply(value):
             return value
     chain = getattr(response, "result_chain", None)
     getter = getattr(chain, "get_plain_text", None)
@@ -1546,7 +1546,7 @@ def _response_text(response: Any) -> str:
             if (
                 isinstance(plain, str)
                 and plain.strip()
-                and not is_placeholder(plain)
+                and not is_unusable_reply(plain)
             ):
                 return plain
         except Exception:
@@ -3310,6 +3310,20 @@ class HumanoidCore(Star):
             logger.debug(f"{LOG_PREFIX} 注入本地时间失败: {e}")
 
         try:
+            # 旧聊天/旧记忆里可能还留着「几个钟头」这类过期时长。模型输出必须原样过钩子，
+            # 所以只能在输入侧给一道硬口径：当前间隔以本轮【Core会话间隔】为准，没有给就别报数字。
+            time_gap_rule = (
+                "【时间间隔口径】历史消息、记忆和旧心事里出现的「小时」「钟头」等具体时长"
+                "都是当时说过的旧话，可能已经过期，不要复用。如果本请求上面给出了当前"
+                "会话间隔，提到 TA 这次离开或回来多久时只能使用该数值；没有给出就"
+                "不要报具体数字，用「很久」或不说。"
+            )
+            if not _request_holds_blocks(req, ["【时间间隔口径】"]):
+                _append_injected_parts(req, [time_gap_rule])
+        except Exception as e:
+            logger.debug(f"{LOG_PREFIX} 注入时间间隔口径失败: {e}")
+
+        try:
             if not self._config.input_state_enabled:
                 return
             await self._input_state.start(event.unified_msg_origin, event)
@@ -4149,7 +4163,7 @@ class HumanoidCore(Star):
             if not callable(getter):
                 return
             text = str(getter() or "").strip()
-            if not text:
+            if not text or is_unusable_reply(text):
                 try:
                     turn_id = _existing_turn_id(event)
                     if turn_id:

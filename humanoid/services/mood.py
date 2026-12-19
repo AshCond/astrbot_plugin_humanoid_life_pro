@@ -21,6 +21,7 @@ from ..data.mood_map import generate_mood_tag, get_mood_label
 from ..jsonx import extract_json_object
 from ..llm import PURPOSE_MOOD, LLMGateway
 from ..text_utils import is_placeholder as _is_placeholder
+from ..text_utils import is_unusable_reply as _is_unusable_reply
 from ..wording import pick
 from ..role_scope import RoleScope
 
@@ -1141,7 +1142,7 @@ class MoodService:
             for row in rows
             if not (
                 isinstance(row, dict)
-                and _is_placeholder(str(row.get("text") or ""))
+                and _is_unusable_reply(str(row.get("text") or ""))
             )
         ]
 
@@ -1152,9 +1153,9 @@ class MoodService:
         body = str(text or "").strip()[:200]
         if not body:
             return self.spoke(user_id)
-        # 渲染占位符不是她的话：记进去等于把「(Model response will be rendered here)」
-        # 当成她的原话喂给情绪分析（v3.1.35）。
-        if _is_placeholder(body):
+        # 渲染占位符/框架报错文案不是她的话：记进去等于把接口错误当成她的原话
+        # 喂给情绪分析，还会沿 state.json 长期污染。
+        if _is_unusable_reply(body):
             return self.spoke(user_id)
         stamp = self._time() if now is None else now
         # 先 append 再截。原来是 append 之前切，于是存进去的是上限 +1 条。
@@ -2054,9 +2055,9 @@ class MoodService:
             buf = [str(x or "") for x in (container.get(slot) or [])]
         except (TypeError, ValueError):
             buf = []
-        batch = [x for x in buf[-cap:] if x.strip()]
+        batch = [x for x in buf[-cap:] if x.strip() and not _is_unusable_reply(x)]
         body = str(text or "").strip()
-        if body and body not in batch:
+        if body and not _is_unusable_reply(body) and body not in batch:
             batch.append(body)
         return batch[-cap:] or [body or "（空）"]
 
@@ -2108,7 +2109,7 @@ class MoodService:
     def _append_llm_batch(self, user_id: str, text: str, umo: str = "") -> None:
         """攒一条消息进待分析缓冲（每条消息都攒，不等到触发那一刻才取）。"""
         body = str(text or "").strip()
-        if not body:
+        if not body or _is_unusable_reply(body):
             return
         record = self._scope.user_state(user_id).get("mood")
         if not isinstance(record, dict):
