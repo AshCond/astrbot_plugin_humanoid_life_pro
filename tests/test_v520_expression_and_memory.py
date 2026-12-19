@@ -42,9 +42,20 @@ class JargonPanelMethodsTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    @staticmethod
+    def _seed_queued(store, term="绝绝子", count=2, users=("u1", "u2")):
+        # 直接种候选用例，不依赖本机 jieba 词典怎么切词（CI 与本地切法不同）。
+        store._data.setdefault("candidates", {})[term] = {
+            "count": count,
+            "users": list(users),
+            "samples": ["样例一", "样例二"],
+        }
+        queued = store._data.setdefault("queued", [])
+        if term not in queued:
+            queued.append(term)
+
     def test_add_clears_queue_and_candidates(self):
-        self.store.observe("绝绝子 来了", "u1")
-        self.store.observe("绝绝子 又来", "u2")
+        self._seed_queued(self.store)
         self.assertEqual(self.store.pending_count(), 1)
         self.assertTrue(self.store.add("绝绝子", "表示非常厉害"))
         self.assertEqual(self.store.pending_count(), 0)
@@ -69,13 +80,12 @@ class JargonPanelMethodsTest(unittest.TestCase):
         self.assertFalse(self.store.update_term("a词", ""))
 
     def test_panel_queued_and_candidate_views(self):
-        self.store.observe("绝绝子 来了", "u1")
-        self.store.observe("绝绝子 又来", "u2")
+        self._seed_queued(self.store)
+        self.store._data["candidates"]["观察词"] = {"count": 1, "users": ["u1"], "samples": []}
         queued = self.store.queued_details()
-        self.assertEqual(queued[0]["term"], "绝绝子")
+        self.assertEqual([x["term"] for x in queued], ["绝绝子"])
         self.assertEqual(queued[0]["count"], 2)
         self.assertEqual(queued[0]["users"], 2)
-        self.store._data["candidates"]["观察词"] = {"count": 1, "users": ["u1"], "samples": []}
         self.assertEqual([x["term"] for x in self.store.top_candidates()], ["观察词"])
         self.store.remove("绝绝子")
         self.assertEqual(self.store.queued_details(), [])
