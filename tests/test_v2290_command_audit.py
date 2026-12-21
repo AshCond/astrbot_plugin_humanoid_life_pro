@@ -346,6 +346,7 @@ class ContractCapabilityTest(unittest.TestCase):
         self.assertEqual(facade_caps, {
             "brief", "clock", "events", "fingerprint", "dreams", "wake",
             "intimacy", "identity", "user", "psyche", "self_view",
+            "relationship",
         })
 
 

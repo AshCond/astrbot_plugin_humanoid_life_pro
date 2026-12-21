@@ -3668,6 +3668,7 @@ class HumanoidCore(Star):
             is_group = not _is_private_chat(event)
             if not self.engine.environment_allows(not is_group):
                 return
+            simulated = bool(_event_extra(event, aso_bridge.ASO_SIM_EXTRA, False))
             role_id = self._self_id(event)
             core = await self._core_for_event(event)
             if core is None:
@@ -3739,17 +3740,20 @@ class HumanoidCore(Star):
             except Exception as exc:  # 守卫自身异常：当作没有提示，照常注入与回复
                 logger.debug(f"{LOG_PREFIX} 收尾守卫异常，本轮按正常回复处理: {exc}")
                 closing_note = ""
-            said = text
+            # 模拟触发正文是 ASO 生成的处境说明，不是用户原话：请求侧凡是
+            # 会解析「用户说了什么」并产生副作用的入口一律按空文本处理。
+            said = "" if simulated else text
             # 她今天要办的事（v3.0.10）：只从这句话里抽「带明确日期、主语是她」的原话
             # 片段存下来，日程生成时再递进去。抽不出来是常态（大部分人聊天不提日期），
             # 所以这里不报错、不写日志，失败也只是今天没有这一层素材。
-            try:
-                core.schedule.note_today_plans(said)
-            except Exception as exc:
-                self._warn_once(
-                    "note_today_plans",
-                    f"对话里的「今天要办的事」抽取失败，这一段日程不会有这条素材: {exc}",
-                )
+            if not simulated:
+                try:
+                    core.schedule.note_today_plans(said)
+                except Exception as exc:
+                    self._warn_once(
+                        "note_today_plans",
+                        f"对话里的「今天要办的事」抽取失败，这一段日程不会有这条素材: {exc}",
+                    )
             # 对话对方的名字：开关开着才用真名（默认关=写「TA」）。取的是**这条消息的
             # 发送者名**——群聊是群名片、私聊是 QQ 昵称，不依赖 AstrBot 的任何配置开关。
             user_name = ""
@@ -4061,6 +4065,10 @@ class HumanoidCore(Star):
             is_group = not _is_private_chat(event)
             if not self.engine.environment_allows(not is_group):
                 return
+            if bool(_event_extra(event, aso_bridge.ASO_SIM_EXTRA, False)):
+                # 模拟主动轮次：等 after_message_sent 确认真实发送成功后再记账，
+                # 生成阶段不能代替发送成功。
+                return
             text = _response_text(response)
             cfg = self._config
             core = await self._core_for_event(event)
@@ -4145,6 +4153,9 @@ class HumanoidCore(Star):
         不是她的发言。
         """
         try:
+            if bool(_event_extra(event, aso_bridge.ASO_SIM_EXTRA, False)):
+                # 模拟主动轮次的真实出站确认与记账统一放在 note_mind_sent。
+                return
             read_extra = getattr(event, "get_extra", None)
             if callable(read_extra):
                 try:
@@ -4235,6 +4246,31 @@ class HumanoidCore(Star):
             core.note_mind_outbound(
                 user_id, text, turn_id=turn_id, sent_ok=sent_ok
             )
+            if (
+                sent_ok
+                and text
+                and bool(_event_extra(event, aso_bridge.ASO_SIM_EXTRA, False))
+            ):
+                # 模拟主动轮次只有宿主确认发送成功后才记成她说的话；
+                # 用户侧文本传空，不能把 ASO 的处境说明写进双方经历。
+                is_group = not _is_private_chat(event)
+                if self.engine.environment_allows(not is_group):
+                    self._closing_record_out(event, text)
+                    core.note_her_words(user_id, text, is_group=is_group)
+                    _match_evidence_said(core, user_id, text)
+                    if core.mood.readable(
+                        user_id, is_group, enabled=core.config.mood_enabled,
+                        in_group=core.config.mood_enabled_in_group,
+                    ):
+                        core.mood.note_spoke(user_id, text)
+                        try:
+                            core.psyche_note_turn(user_id, user_text="", her_reply=text)
+                        except Exception as exc:
+                            logger.debug(f"{LOG_PREFIX} 模拟轮次心理生成派发失败: {exc}")
+                        try:
+                            core.self_note_turn(user_id, user_text="", her_reply=text)
+                        except Exception as exc:
+                            logger.debug(f"{LOG_PREFIX} 模拟轮次自我反思派发失败: {exc}")
         except Exception as exc:
             logger.debug(f"{LOG_PREFIX} 真实发送后提交心智事件失败: {exc}")
 
@@ -4352,6 +4388,10 @@ class HumanoidCore(Star):
         # 过程没推进在日志里长得一模一样，线上根本看不出坏在哪一环（审核 main.py 10）。
         step = "识别消息"
         try:
+            # ASO 模拟触发不是真实用户发言：不进入真实用户账本，
+            # 但仍由 on_llm_request 注入角色状态与 ASO 表达背景。
+            if bool(_event_extra(event, aso_bridge.ASO_SIM_EXTRA, False)):
+                return
             role_id = self._self_id(event)
             user_id = self._sender(event)
             if user_id == role_id:

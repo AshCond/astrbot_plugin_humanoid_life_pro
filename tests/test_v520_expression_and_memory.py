@@ -267,7 +267,7 @@ class ExpressionWiringTest(unittest.TestCase):
 
     def test_metadata_and_schema_cleaned(self):
         meta = (ROOT / "metadata.yaml").read_text(encoding="utf-8")
-        self.assertIn("version: 5.2.2", meta)
+        self.assertIn("version: 5.3.0", meta)
         tags = re.search(r"tags:\n((?:  - .*\n)+)", meta)
         self.assertIsNotNone(tags)
         self.assertNotIn("长期记忆", tags.group(1))

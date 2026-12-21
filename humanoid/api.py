@@ -49,6 +49,8 @@ from typing import Any, Dict, List, Optional
 from . import anchors as _anchors
 from . import contract as _contract
 from . import link as _link
+from . import state_snapshot as _snapshot
+from .services import relationships as _relationships
 from .state_snapshot import aggression_default as _aggression_default
 
 API_VERSION = 3
@@ -70,6 +72,8 @@ CAPABILITIES = (
     "identity", "user", "psyche",
     # v4.3.0：她对自己的说法（稳定自我认知/目标/当前专注），只含角色级材料。
     "self_view",
+    # v5.3.0：brief()["relationship"] 的关系上下文（长期阶段 + 短期 affect + 累计进展）。
+    "relationship",
 )
 
 
@@ -1293,11 +1297,66 @@ class CoreFacade:
         first_met = _num(peek("first_met", 0.0))
         if first_met <= 0 and profile:
             first_met = _num(profile.get("first_met", 0.0))
+        # v5.3.0：关系上下文。长期阶段复用 relstage（经 state_snapshot 唯一真源），
+        # 短期情绪复用 relationships.affect_snapshot 的衰减结果；只读、不建条目。
+        try:
+            now_ts = float(core.now_epoch())
+        except Exception:
+            now_ts = 0.0
+        long_term: Dict[str, Any] = {
+            "known": bool(profile),
+            "available": bool(profile),
+            "stage_id": 0,
+            "stage_name": "",
+            "stage_phrase": "",
+            "turns": int(_num(profile.get("turn_count"), 0.0) or 0),
+            "days": 0.0,
+        }
+        if profile:
+            try:
+                rel = _snapshot.relation_of(
+                    profile, now_ts, tz=_snapshot.tz_of(core)
+                )
+                if rel.available:
+                    long_term.update(
+                        {
+                            "stage_id": int(rel.stage_id),
+                            "stage_name": str(rel.stage_name or ""),
+                            "stage_phrase": str(rel.stage_phrase or ""),
+                            "turns": int(rel.turns or 0),
+                            "days": round(float(rel.days or 0.0), 1),
+                        }
+                    )
+            except Exception as exc:
+                self._debug(f"关系阶段快照失败: {exc}")
+        affect: Dict[str, Any] = {"available": False}
+        try:
+            has_rel = isinstance(peek("relationship"), dict)
+            if has_rel:
+                aff = _relationships.affect_snapshot(core.scope, uid, now_ts)
+                affect = {
+                    "available": True,
+                    "score": aff.get("score"),
+                    "stage": str(aff.get("stage") or ""),
+                    "label": str(aff.get("label") or ""),
+                    "affinity": aff.get("affinity"),
+                    "milestone": str(aff.get("milestone") or ""),
+                    "interactions": aff.get("interactions"),
+                    "updated_at": aff.get("updated_at"),
+                    "last_signal": str(aff.get("last_signal") or ""),
+                }
+        except Exception as exc:
+            self._debug(f"关系情绪快照失败: {exc}")
+
         return {
             "known": bool(profile),
             "affection_source": "record" if profile else "config_default",
             "affection": round(affection, 1),
             "base_affection": round(base_affection, 1),
+            "schema_version": 1,
+            "source": "facade",
+            "long_term": long_term,
+            "affect": affect,
             "nickname": _s(peek("nickname", "")),
             # v3.0.0（联动 P2-3）：`last_interaction` 保持兼容语义 = **TA 上次说话**
             #（旧版在外面还把它在「她主动开口」时往前推，社交层据此误判对方刚说过话）。

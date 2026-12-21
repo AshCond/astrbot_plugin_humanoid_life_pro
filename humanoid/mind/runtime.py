@@ -198,11 +198,15 @@ class MindRuntime:
         is_group: bool = False,
         now: Optional[float] = None,
         aso_meta: Optional[Dict[str, Any]] = None,
+        include_relation: bool = True,
     ) -> str:
         """ASO 主动触发这一轮的短小表达参考；普通消息不调用。
 
         只读现有情绪/关系状态，不新增情绪账本，不做额外模型调用。字段缺失就留空，
         不编造情绪；情绪只给自然语言底色，不给数值。
+
+        include_relation=False 时不再追加长期关系语气：ASO 模拟轮次里 Core 的
+        _state_note 已经给了同一份 relstage 阶段，避免同一关系在一轮里说两遍。
         """
         if not self.enabled() or not user_id:
             return ""
@@ -230,20 +234,21 @@ class MindRuntime:
                     lines.append("当前情绪底色：" + label)
         except Exception:
             pass
-        try:
-            from .. import state_snapshot
+        if include_relation:
+            try:
+                from .. import state_snapshot
 
-            relation = state_snapshot.relation(self._core, user_id, is_group, moment)
-            if bool(getattr(relation, "available", False)):
-                phrase = str(
-                    getattr(relation, "stage_phrase", "")
-                    or getattr(relation, "stage_name", "")
-                    or ""
-                ).strip()
-                if phrase:
-                    lines.append("关系语气：" + phrase)
-        except Exception:
-            pass
+                relation = state_snapshot.relation(self._core, user_id, is_group, moment)
+                if bool(getattr(relation, "available", False)):
+                    phrase = str(
+                        getattr(relation, "stage_phrase", "")
+                        or getattr(relation, "stage_name", "")
+                        or ""
+                    ).strip()
+                    if phrase:
+                        lines.append("关系语气：" + phrase)
+            except Exception:
+                pass
         lines.append("声音参考：沿用本轮已有的角色真实说话样本与人设，不要换成客服腔。")
         lines.append(
             "表达要求：保持角色平时的声音；起念依据只是背景，不要复述本块字段、"

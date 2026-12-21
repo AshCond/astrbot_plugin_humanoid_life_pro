@@ -823,6 +823,7 @@ class ContractPathsTest(unittest.TestCase):
             "identity": ("her",),
             "user": ("user",),
             "self_view": ("self_view",),
+            "relationship": ("relationship",),
         }
         for name in CAPABILITIES:
             method = methods.get(name, name)

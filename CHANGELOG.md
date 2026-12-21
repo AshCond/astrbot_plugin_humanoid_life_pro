@@ -1,5 +1,15 @@
 # 更新日志
 
+## v5.3.0 — 模拟触发不污染真实关系，关系上下文进入主动侧（2026-12-21）
+
+- **用户可观察**：社交层为触发主动消息而注入的模拟用户消息不再进入真实用户账本（不推进时间、关系、情绪与消息计数）；请求侧也不再把模拟正文当成用户原话解析。模拟轮次里她真正说出口的话只在宿主确认发送成功后记账。主动表达参考不再重复长期关系语气，由「此刻的她」统一给一次。门面 `brief()["relationship"]` 新增长期阶段与短期关系情绪（`schema_version: 1`），旧 Core 或字段缺失时社交层退回旧行为。
+- **改动**：`main.py` 的 `on_message()` 跳过带 `_aso_simulated` 的事件；`inject_context()` 对模拟事件把 `said` 置空，并跳过 `note_today_plans` 等文本副作用；`note_her_reply()` / `capture_reply_on_send()` 对模拟事件延后到 `note_mind_sent()`，仅在 `_has_send_oper` 为真后记录 `note_her_words`、`note_spoke`、`psyche_note_turn`、`self_note_turn` 与心智出站；`humanoid/api.py` 的 `_relationship()` 增加 `long_term`、`affect`、`schema_version`、`source`，`CAPABILITIES` 增加 `relationship`；`humanoid/mind/runtime.py` 的 `expression_context()` 增加 `include_relation` 参数，`humanoid/mind/aso_bridge.py` 关闭重复的关系语气行。
+- **原因**：ASC 通过 `adapter.commit_event()` 注入的模拟消息会走正常消息链路，Core 原先把它们当作真实用户发言，导致关系阶段、短期 affect、最近互动与消息计数被虚构的处境文本推动；同时 Core 的响应钩子在发送成功前就记下她的话。
+- **理由**：真实用户入站与请求侧解析按来源隔离，模拟轮次仍走 `on_llm_request` 注入状态和 ASO 表达背景，不拦模型请求；出站记账绑定宿主确认标志，避免生成成功但发送失败被记成发生过。关系门面只加字段、不改旧字段，读失败或旧版本自动退回现有行为。
+- **边界**：不改普通消息的入站与出站记账；不改配置项与额度；不读写 ASC 的状态文件；模拟轮次的用户侧文本按空处理，不进入日程抽取、心理与自我认知的文本输入。
+- **版本**：5.2.2 → 5.3.0。
+- **测试**：完整 `pytest tests -q` —— **RAN 3959 / PASS 3959 / FAIL 0 / ERR 0 / skipped 1（116.94 秒）**。新增 `tests/test_v530_aso_simulated_isolation.py` 7 条覆盖模拟入站隔离、真实入站回归、请求侧文本清空与副作用跳过、模拟出站确认后记账、关系门面长期阶段与 affect；`test_v300_runtime.py`、`test_v2290_command_audit.py`、`test_v520_expression_and_memory.py` 同步能力清单与版本断言。
+
 ## v5.2.2 — 堵住提示词里仍在回喂的旧间隔（2026-12-20）
 
 - **用户可观察**：她不再从“你最近说过”的旧回复样例、近期经历块或请求上下文里反复读到“你这一走就是四个钟头”这类过期时长；每轮请求都会明确当前会话间隔，并声明历史消息与旧心事里的具体时长已经过期。

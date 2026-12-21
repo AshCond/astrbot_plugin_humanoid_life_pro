@@ -44,9 +44,17 @@ def expression_block(
     if mind is None or not user_id:
         return ""
     try:
-        return mind.expression_context(
-            user_id, is_group=is_group, now=now, aso_meta=meta
-        )
+        # 长期关系阶段由 Core 的「此刻的她」块统一提供，这里不重复第二遍。
+        try:
+            return mind.expression_context(
+                user_id, is_group=is_group, now=now, aso_meta=meta,
+                include_relation=False,
+            )
+        except TypeError:
+            # 旧 MindRuntime 没有 include_relation 参数：保持旧调用兼容。
+            return mind.expression_context(
+                user_id, is_group=is_group, now=now, aso_meta=meta
+            )
     except Exception:
         return ""
 
