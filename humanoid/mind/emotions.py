@@ -306,12 +306,11 @@ class EmotionRuntime:
             fired.append("难过")
             self.feel(user_id, "失落", 0.5, cause="TA的话有点伤人", target=speaker, now=moment)
             self.feel(user_id, "委屈", 0.35, cause="被冷落", target=speaker, now=moment)
-        if any(w in body for w in self._CARE):
+        # 2026-12-25：去掉「任意问号→好奇」和「在吗→期待」的机械触发；
+        # 只有带明确情绪词的句子才进入评价，普通提问不再凭空生成情绪。
+        if any(w in body for w in self._CARE if w not in ("在吗", "怎么了")):
             fired.append("期待")
-            self.feel(user_id, "期待", 0.4, cause="TA主动关心", target=speaker, now=moment)
-        if "?" in body or "？" in body:
-            fired.append("好奇")
-            self.feel(user_id, "好奇", 0.2, cause="TA在问问题", target=speaker, now=moment)
+            self.feel(user_id, "期待", 0.22, cause="TA主动关心", target=speaker, now=moment)
         if is_group:
             # 群聊里对陌生人的情绪强度压到很低，避免背景流量把情绪刷满。
             for item in (self._read(user_id) or {}).get("active") or []:
@@ -355,7 +354,7 @@ class EmotionRuntime:
         data = self.decay(user_id, now)
         if not data:
             return ""
-        top = self.top(user_id, now, limit=2)
+        top = self.top(user_id, now, limit=1)
         moment = _finite(now, _finite(self._now()))
         parts = []
         for item in top:

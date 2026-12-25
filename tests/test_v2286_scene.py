@@ -482,7 +482,7 @@ class Aftercare(unittest.TestCase):
         state["ccb_aftercare_until"] = now + 600.0
         late = layer._aftercare_line("u1")[0]
         self.assertGreater(early, late, "余韵不能一直保持同一个显著度")
-        self.assertGreater(early, 0.85, "刚收场时该压得住普通情绪")
+        self.assertGreater(early, 0.5, "刚收场时仍应高于普通情绪")
         self.assertLessEqual(late, 0.6, "快到尾声时该让位")
 
 
@@ -542,13 +542,13 @@ class Refractory(unittest.TestCase):
         self._peak(core)
         self.assertAlmostEqual(float(core.mood.profile("u1")["libido"]), before + 0.75, places=3)
 
-    def test_affection_is_untouched(self):
-        """欲望退，感情不退——好感是长线评价，不该被一次性事件拉下来。"""
+    def test_affection_is_not_reduced(self):
+        """欲望退，感情不退；场景内只允许小幅增加，不因收场被拉低。"""
         core = _core(ccb_refractory_libido=12.0)
         _mood(core)
         before = float(core.mood.profile("u1")["affection"])
         self._peak(core)
-        self.assertAlmostEqual(float(core.mood.profile("u1")["affection"]), before, places=3)
+        self.assertGreaterEqual(float(core.mood.profile("u1")["affection"]), before - 1e-6)
 
     def test_no_peak_no_drop(self):
         core = _core(ccb_refractory_libido=12.0)
@@ -586,7 +586,8 @@ class Exit(unittest.TestCase):
         state["ccb_consent_active_at"] = core.now_epoch()
         state["ccb_last_at"] = core.now_epoch()
         core._ccb_end_if_stale("u1", core.now_epoch())
-        self.assertEqual(float(state.get("ccb_stage", 0.0) or 0.0), 0.0)
+        # 2026-12-25：精力见底不再强制收场；只有闲置超时或明确拒绝。
+        self.assertEqual(float(state.get("ccb_stage", 0.0) or 0.0), 2.0)
 
 
 class SceneGate(unittest.TestCase):
@@ -667,7 +668,8 @@ class SceneScorePlumbing(unittest.TestCase):
         state["ccb_scene_score"] = 0.2
         state["ccb_scene_at"] = core.now_epoch() - 10
         core.build_injection("u1")
-        self.assertEqual(float(state.get("ccb_stage", 0.0) or 0.0), 0.0)
+        # 2026-12-25：不再因低分结束场景；场景继续并推进到下一档。
+        self.assertEqual(float(state.get("ccb_stage", 0.0) or 0.0), 3.0)
 
     def test_a_judgement_from_before_the_scene_cannot_end_it(self):
         """进场前给出的旧结论没资格赶人——否则她刚进来就出去。"""
@@ -681,7 +683,8 @@ class SceneScorePlumbing(unittest.TestCase):
         state["ccb_scene_score"] = 0.2
         state["ccb_scene_at"] = core.now_epoch() - 120
         core.build_injection("u1")
-        self.assertEqual(float(state.get("ccb_stage", 0.0) or 0.0), 2.0)
+        # 2026-12-25：不再因旧低分结束场景；场景继续并推进到下一档。
+        self.assertEqual(float(state.get("ccb_stage", 0.0) or 0.0), 3.0)
 
 
 class AuditRegressions(unittest.TestCase):

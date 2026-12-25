@@ -170,7 +170,13 @@ class SomaService:
         self._schedule = schedule_provider
         self._weather = weather_provider
         self._time = time_source
-        self._random = random.random
+        self._random = random.Random(
+            str(
+                getattr(scope, "persona_id", "")
+                or getattr(scope, "role_id", "")
+                or "humanoid"
+            )
+        ).random
         # 上一次落盘的快照：只有它变了才 mark_dirty，否则 60 秒一次的 tick 会把
         # 状态文件写成常驻磁盘写入。
         self._persisted: dict[str, Any] | None = None
@@ -180,8 +186,60 @@ class SomaService:
         # 新角色当场定下计时基准。不能等第一次 advance 才写：那时「现在」已经往前走了，
         # 启动后第一次补算会被当成零时长，把开机期间真正该补的那段体感全弄丢。
         self._ensure_data()
+        self._seed_initial()
         self.data.setdefault("last_tick", _rounded(self._time()))
         self._persist_if_changed()
+
+    def _seed_initial(self) -> None:
+        """给新角色一组按人格 id 稳定偏移的身体初值，避免同设备多角色同曲线。
+
+        人格角色只用 persona id；非人格角色才回退 role_id。v2 对存量
+        `body_seed_v=1` 做一次轻量重播（只加一次偏移，不覆盖已有存档），
+        否则旧数据会继续停在“三个 bot 几乎一样”的曲线上。
+        """
+        try:
+            seed_version = int(self.data.get("body_seed_v", 0) or 0)
+        except (TypeError, ValueError):
+            seed_version = 0
+        if seed_version >= 2:
+            return
+        rid = str(
+            getattr(self._scope, "persona_id", "")
+            or getattr(self._scope, "role_id", "")
+            or ""
+        )
+        if not rid:
+            return
+        try:
+            import hashlib
+            digest = hashlib.blake2b(rid.encode("utf-8"), digest_size=8).digest()
+            h = int.from_bytes(digest, "big")
+        except Exception:
+            return
+
+        def _off(span: int, base: float, shift: int = 0) -> float:
+            return round(base + ((h >> shift) % (span * 2 + 1)) - span, 2)
+
+        defaults = {
+            "sleep_pressure": max(0.0, _off(10, 20.0, 0)),
+            "hunger": max(0.0, _off(8, 6.0, 8)),
+            "arousal": max(0.0, _off(8, 50.0, 16)),
+            "social_desire": max(0.0, _off(8, 10.0, 24)),
+            "discomfort": max(0.0, _off(6, 4.0, 32)),
+            "sleep_debt": 0.0,
+        }
+        for key, value in defaults.items():
+            if key not in self.data:
+                self.data[key] = value
+            elif seed_version == 1 and key != "sleep_debt":
+                # 存量重播：只加一次小偏移，让同一设备的多个人格从同一条曲线分开。
+                try:
+                    current = float(self.data.get(key, value) or 0.0)
+                except (TypeError, ValueError):
+                    current = float(value)
+                nudge = ((h >> 40) % 9) - 4
+                self.data[key] = _clamp(current + nudge)
+        self.data["body_seed_v"] = 2
 
     # ------------------------------------------------------------------
     # 存储
@@ -1175,6 +1233,18 @@ class SomaService:
             say("discomfort", discomfort, 60.0, 0.85)
         elif discomfort >= 38:
             out.append((0.5, "略有不适"))
+
+        # 环境温度：冷/热是独立体感，不再只靠 discomfort 的 0.35 权重。
+        # 分数给到 0.85，确保能过 prompt_builder 的 medium 门槛。
+        try:
+            temp = self._temp_celsius()
+        except Exception:
+            temp = None
+        if temp is not None:
+            if temp <= 12.0:
+                out.append((0.85, pick("cold", seed + [int(temp // 5)], ("身上发冷", "手脚有点凉", "风一吹有点缩"))))
+            elif temp >= 30.0:
+                out.append((0.85, pick("hot", seed + [int(temp // 5)], ("身上有点热", "屋里闷得慌", "坐着也出汗"))))
 
         chill = snap.get("chill", 0.0)
         if chill >= 28:

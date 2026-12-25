@@ -513,10 +513,16 @@ class PrivateLife:
         if explicit and level <= 0:
             return Consent(False, 0, "她对这个人还没给过那方面的许可", 0.0,
                            orientation, recovery, 0, False)
-        # 上限：她自己给过的许可；没给过就按相处估，但至少一档。
-        ceiling = level if explicit else max(1, self.basis_level(affection))
+        # 2026-12-25：readiness/余韵/独处不再作为硬拒。用户要求「随时可用」，
+        # 这些只保留为语气强度（ready 仍回传，供注入层描述她有多想要）。
         ready = self.readiness(libido=libido, base_libido=base_libido,
                                arousal=arousal, affection=affection, now=now)
+        ceiling = level if explicit else max(1, self.basis_level(affection))
+        # 2026-12-25：core 在运行时传 floor=0，表示「不拿数值门槛否决」；
+        # 直接调用且传了正 floor 的旧路径仍保持原来的门槛，便于兼容旧调用。
+        if float(floor) <= 0.0:
+            return Consent(True, 3, "", ready, orientation, recovery, ceiling,
+                           not explicit)
         if orientation == ORIENT_ALONE:
             return Consent(False, 0, "她这会儿只想自己待着", ready, orientation,
                            recovery, ceiling, not explicit)

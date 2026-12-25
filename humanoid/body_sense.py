@@ -181,6 +181,7 @@ class Sense:
     rel_stage: int
     activity_at: float
     aftercare_until: float
+    climax_count: int = 0
 
 
 def collect(core: Any, user_id: str, now: Optional[float] = None) -> Optional[Sense]:
@@ -256,6 +257,14 @@ def collect(core: Any, user_id: str, now: Optional[float] = None) -> Optional[Se
     except Exception:
         rel_stage = 0
 
+    climax_count = 0
+    try:
+        cstate = scope.peek_user(user_id, "desire_climax")
+        if isinstance(cstate, dict):
+            climax_count = max(0, int(_num(cstate.get("climax_count", 0))))
+    except Exception:
+        climax_count = 0
+
     return Sense(
         now=moment,
         phase=phase,
@@ -270,6 +279,7 @@ def collect(core: Any, user_id: str, now: Optional[float] = None) -> Optional[Se
         rel_stage=rel_stage,
         activity_at=activity_at,
         aftercare_until=aftercare_until,
+        climax_count=climax_count,
     )
 
 
@@ -330,6 +340,8 @@ def _pace(sense: Sense) -> str:
 
 def _sensitive(sense: Sense) -> str:
     """敏感：面板上那一档 0..100 翻成「碰一下会怎样」。"""
+    if sense.climax_count > 0 and sense.sensitivity >= 25:
+        return "刚高潮过，碰一下都发麻"
     if sense.sensitivity <= 0:
         return "身上钝钝的，不太有感觉"
     if sense.sensitivity >= 80:

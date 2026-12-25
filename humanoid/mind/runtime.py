@@ -142,11 +142,8 @@ class MindRuntime:
                 self.events.record_topic(user_id, text, moment)
         except Exception:
             pass
-        # 说出口之后：紧张感下降，期待/放松上升一点点；这是状态机后续行为的输入。
+        # 2026-12-25：不再每发一句就无条件“期待”；只做衰减，避免情绪被每条回复刷高。
         try:
-            self.emotions.feel(
-                user_id, "期待", 0.18, cause="刚把话发出去", target="peer", now=moment
-            )
             self.emotions.decay(user_id, moment)
         except Exception:
             pass

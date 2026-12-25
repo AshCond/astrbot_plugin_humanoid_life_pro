@@ -198,18 +198,18 @@ class EmotionLayer:
         """
         ups, downs = self._today_events(user_id)
         if downs >= 2 and ups == 0:
-            return 0.86, _pick(("今天一整天都不太顺", "今天整个人蔫蔫的"), index)
-        if downs == 1 and ups == 0:
-            return 0.62, _pick(("今天有点闷", "今天心里堵得慌"), index)
+            return 0.65, _pick(("今天不太顺", "今天整个人蔫蔫的"), index)
+        if downs == 2 and ups == 0:
+            return 0.48, _pick(("今天有点闷", "今天心里堵得慌"), index)
         if downs >= 2 and ups >= 2:
-            return 0.55, _pick(("今天一会儿好一会儿不好", "今天这心情说不上来"), index)
+            return 0.48, _pick(("今天一会儿好一会儿不好", "今天这心情说不上来"), index)
         # 单次互有：不出「说不上来」，用轻量版的当天基调。
         if downs >= 1 and ups >= 1:
-            return 0.45, _pick(("今天有点起有落", "今天平平常常"), index)
+            return 0.42, _pick(("今天有点起有落", "今天平平常常"), index)
         if ups >= 2:
-            return 0.80, _pick(("今天心情不错", "今天挺来劲的"), index)
+            return 0.55, _pick(("今天心情不错", "今天挺来劲的"), index)
         if ups == 1:
-            return 0.50, _pick(("今天心情还行", "今天挺轻松的"), index)
+            return 0.42, _pick(("今天心情还行", "今天挺轻松的"), index)
         return 0.0, ""
 
     def _now_mood(self, profile: Dict[str, Any], index: int) -> Tuple[float, str]:
@@ -226,15 +226,15 @@ class EmotionLayer:
         # 「（她的内心：她心里有点堵。）」——同一个主语说两遍。
         grudge = aggr - base_aggr >= AGGRESSION_UP
         if grudge and eager:
-            return 0.90, _pick(("心里两个念头拧着", "又气又放不下"), index)
+            return 0.65, _pick(("心里两个念头拧着", "又气又放不下"), index)
         if grudge:
-            return 0.88, _pick(("心里有点堵", "有点不想搭理你"), index)
+            return 0.62, _pick(("心里有点堵", "有点不想搭理你"), index)
         if aff - base_aff >= SHIFT_HIGH:
-            return 0.72, _pick(("心里有点软", "现在看什么都顺眼"), index)
+            return 0.55, _pick(("心里有点软", "现在看什么都顺眼"), index)
         if aff - base_aff <= SHIFT_LOW:      # 跌了 SHIFT_LOW 分以上
-            return 0.70, _pick(("心里空落落的", "有点提不起劲"), index)
+            return 0.55, _pick(("心里空落落的", "有点提不起劲"), index)
         if libido - base_lib >= LIBIDO_UP * 2:
-            return 0.60, _pick(("心里老想着你", "总在琢磨你的事"), index)
+            return 0.50, _pick(("心里老想着你", "总在琢磨你的事"), index)
         return 0.0, ""
 
     def _attitude(self, profile: Dict[str, Any], user_id: str, index: int) -> Tuple[float, str]:
@@ -245,16 +245,16 @@ class EmotionLayer:
         aggr = _num(profile.get("aggression"), _seed_aggression(getattr(self, "_core", None)))
         base_aggr = _num(profile.get("base_aggression"), aggr)
 
-        if downs >= GRUDGE_SAME_DAY:
-            return 0.92, _pick(("上回那句话到现在都还窝火", "上次那事我还记着"), index)
+        if downs >= 2:
+            return 0.68, _pick(("上回那句话到现在都还窝火", "上次那事我还记着"), index)
         if aggr - base_aggr >= AGGRESSION_UP:
-            return 0.85, _pick(("今天不太想搭理你", "今天说话不太想接"), index)
+            return 0.62, _pick(("今天不太想搭理你", "今天说话不太想接"), index)
         if aff - base_aff >= SHIFT_HIGH * 1.5:
-            return 0.78, _pick(("今天你说什么我都愿意听", "今天特别想跟你待着"), index)
+            return 0.55, _pick(("今天你说什么我都愿意听", "今天特别想跟你待着"), index)
         if base_aff - aff >= abs(SHIFT_LOW) * 1.5:   # 跌幅够大才算生疏
-            return 0.76, _pick(("今天跟你说话有点生分", "今天有点想躲着你"), index)
+            return 0.55, _pick(("今天跟你说话有点生分", "今天有点想躲着你"), index)
         if ups >= 2:
-            return 0.62, _pick(("今天你做什么我都觉得挺好", "今天挺想跟你聊两句"), index)
+            return 0.48, _pick(("今天你做什么我都觉得挺好", "今天挺想跟你聊两句"), index)
         return 0.0, ""
 
     def _intimacy(self, interest: Dict[str, Any], profile: Dict[str, Any], index: int) -> Tuple[float, str]:
@@ -289,11 +289,11 @@ class EmotionLayer:
         upset = (aggr - base_aggr >= AGGRESSION_UP) or (aff - base_aff <= SHIFT_LOW)
 
         if care >= CARE_CLOSE and not upset:
-            return 0.66, _pick(("愿意多说两句", "愿意说点私人的"), index)
+            return 0.55, _pick(("愿意多说两句", "愿意说点私人的"), index)
         if care >= CARE_CLOSE and upset:
-            return 0.68, _pick(("不太想多说", "今天不太想说真心话"), index)
+            return 0.55, _pick(("不太想多说", "今天不太想说真心话"), index)
         if care < 0.25:
-            return 0.55, _pick(("跟你还有点距离", "不太愿意提私事"), index)
+            return 0.45, _pick(("跟你还有点距离", "不太愿意提私事"), index)
         return 0.0, ""
 
     def _willingness(self, agency: Dict[str, Any], index: int) -> Tuple[float, str]:
@@ -303,11 +303,11 @@ class EmotionLayer:
         except Exception:
             return 0.0, ""
         if value >= 0.70:
-            return 0.68, _pick(("这会儿挺想说点什么", "话匣子是开着的"), index)
+            return 0.50, _pick(("这会儿挺想说点什么", "话匣子是开着的"), index)
         if value >= 0.45:
-            return 0.52, _pick(("有点想说话", "这会儿有话想说"), index)
+            return 0.42, _pick(("有点想说话", "这会儿有话想说"), index)
         if value > 0.0:
-            return 0.40, _pick(("不太想开话头", "这会儿没什么特别想说的"), index)
+            return 0.35, _pick(("不太想开话头", "这会儿没什么特别想说的"), index)
         return 0.0, ""
 
     def _cycle_phase(self) -> int:
@@ -341,35 +341,35 @@ class EmotionLayer:
         tired = energy_val < 35.0
         out: List[Tuple[float, str]] = []
         # 烦：生理期（阶段 0）或精力见底
-        if phase == 0 or tired:
-            out.append((0.60, _pick(("今天有点烦", "今天没什么耐心"), index)))
+        if phase == 0 and tired:
+            out.append((0.48, _pick(("今天有点烦", "今天没什么耐心"), index)))
         # 委屈：被惹了、但好感也掉了——不是发火，是心里发酸
         if d_aggr >= AGGRESSION_UP and d_aff <= SHIFT_LOW:
-            out.append((0.67, _pick(("心里有点委屈", "鼻子有点酸"), index)))
+            out.append((0.55, _pick(("心里有点委屈", "鼻子有点酸"), index)))
         # 害羞：亲近欲涨了、关系还没热到可以直说
         if d_lib >= LIBIDO_UP and d_aff < SHIFT_HIGH:
-            out.append((0.59, _pick(("有点不好意思", "不太敢看你"), index)))
+            out.append((0.48, _pick(("有点不好意思", "不太敢看你"), index)))
         # 吃醋：亲近欲高、对方却冷了——酸
         if d_lib >= LIBIDO_UP and d_aff <= SHIFT_LOW:
-            out.append((0.62, _pick(("心里有点酸", "有点不是滋味"), index)))
+            out.append((0.50, _pick(("心里有点酸", "有点不是滋味"), index)))
         # 开心：好感明显高于基线 + 精力足（排卵期更亮一点）
         if d_aff >= SHIFT_HIGH and not tired:
-            out.append((0.73 if phase == 4 else 0.71, _pick(("今天挺开心", "心里挺敞亮"), index)))
+            out.append((0.55 if phase == 4 else 0.53, _pick(("今天挺开心", "心里挺敞亮"), index)))
         # E1（v2.27.11）再加四维：疲倦 / 兴奋 / 心虚 / 期待。
         # 显著度压得低一些，只在上面几个更重的信号都不亮时才露头。
         if energy_val < 30.0:
-            out.append((0.55, _pick(("有点乏，提不起劲", "整个人蔫蔫的"), index)))
+            out.append((0.45, _pick(("有点乏，提不起劲", "整个人蔫蔫的"), index)))
         elif energy_val >= 85.0:
-            out.append((0.54, _pick(("今天精神头很足", "这会儿浑身是劲"), index)))
+            out.append((0.44, _pick(("今天精神头很足", "这会儿浑身是劲"), index)))
         if d_aggr >= AGGRESSION_UP and d_aff >= 0:
-            out.append((0.56, _pick(("心里有点虚", "有点不太自在"), index)))
+            out.append((0.45, _pick(("心里有点虚", "有点不太自在"), index)))
         if d_lib >= LIBIDO_UP * 2:
-            out.append((0.57, _pick(("心里有点期待", "有点按捺不住"), index)))
+            out.append((0.46, _pick(("心里有点期待", "有点按捺不住"), index)))
         # E4：关系里程碑——最近刚往上跨了一档，给一句淡淡的（不报数字、不像宣告）。
         try:
             rose = float(profile.get("stage_rose_at", 0.0) or 0.0)
             if rose > 0 and (self._core.now_epoch() - rose) < 6 * 3600.0:
-                out.append((0.52, _pick(("今天好像跟TA更近了一点", "有点不一样的感觉"), index)))
+                out.append((0.42, _pick(("今天好像跟TA更近了一点", "有点不一样的感觉"), index)))
         except Exception:
             pass
         # M2：认识 TA 的纪念日（周年 / 整百天）——同样只给一句淡淡的，不报天数。
@@ -436,12 +436,12 @@ class EmotionLayer:
         # M3：分轻重——重的是「那件事还堵着」，轻的是「有点小别扭/记着你的好」。
         if kind == "grudge":
             if level == "heavy":
-                return 0.63, _pick(("前几天那件事我还记着", "有些事没那么容易过去"), index)
-            return 0.55, _pick(("心里还有点小别扭", "有点小疙瘩"), index)
+                return 0.50, _pick(("前几天那件事我还记着", "有些事没那么容易过去"), index)
+            return 0.42, _pick(("心里还有点小别扭", "有点小疙瘩"), index)
         if kind == "kindness":
             if level == "heavy":
-                return 0.56, _pick(("你对我的好我记着", "一直记着你的好"), index)
-            return 0.50, _pick(("记着你的好", "这点好我记着"), index)
+                return 0.45, _pick(("你对我的好我记着", "一直记着你的好"), index)
+            return 0.40, _pick(("记着你的好", "这点好我记着"), index)
         return 0.0, ""
 
     def _cooling_line(self, user_id: str) -> Optional[Tuple[float, str]]:
@@ -472,7 +472,7 @@ class EmotionLayer:
             return None
         if not text:
             return None
-        return 0.95, text
+        return 0.80, text
 
     # ------------------------------------------------------------------
 
@@ -501,6 +501,7 @@ class EmotionLayer:
         is_group: bool = False,
         persona_prompt: str = "",
         asleep: bool = False,
+        profile_override: Optional[Dict[str, Any]] = None,
     ) -> Tuple[float, str, str]:
         """同 `candidate`，多返回一个来源标记：`"emotion"` / `"ccb"` / `"cooling"` / 空串。
 
@@ -518,7 +519,7 @@ class EmotionLayer:
         心情（心气/态度/记忆）照样保留：半夜被吵醒时她仍然可能是窝火或心软的。
         """
         try:
-            profile = self._core.mood.profile(user_id) or {}
+            profile = profile_override if isinstance(profile_override, dict) and profile_override else (self._core.mood.profile(user_id) or {})
         except Exception:
             return 0.0, "", ""
         if not profile:
@@ -625,7 +626,7 @@ class EmotionLayer:
         if not text:
             return 0.0, ""
         ratio = _ccb.aftercare_ratio(aftercare_until=until, now=now, window=window)
-        return 0.50 + 0.40 * ratio, text
+        return 0.42 + 0.25 * ratio, text
 
     def _tz(self):
         """她的时区（ccb 的按天账按她的日历算，不按宿主）。取不到就 None=旧行为。"""
@@ -774,13 +775,7 @@ class EmotionLayer:
         intimacy_hint = (
             moment - _num(user_state.get("ccb_intimacy_at"), 0.0)
         ) <= _ccb.CCB_INTIMACY_WINDOW
-        # 滞回的另一半：只有**这一场开始之后**给出的判断才有资格结束它。
-        # 拿进场前的旧结论赶人，会让她刚进来就出去。
-        if in_scene and scene_score >= 0 and scene_score <= _ccb.CCB_SCENE_EXIT:
-            if score_at > _num(user_state.get("ccb_gate_at"), 0.0):
-                _ccb.reset_scene(user_state)
-                self._core._scope.mark_dirty()
-                return None
+        # 2026-12-25：不再因为一次低分/没心思就结束场景；场景只由闲置超时或明确拒绝结束。
         lead_mode = str(getattr(_cfg, "ccb_lead", "auto") or "auto")
         dominance_score = _ccb.dominance(
             persona_prompt=persona_prompt,
@@ -826,6 +821,14 @@ class EmotionLayer:
             consent=self_consent,
         )
         consent = _ccb.consent_state(user_state)
+        if consent == _ccb.CONSENT_PROPOSED:
+            invite_at = _num(user_state.get("ccb_invite_at"), 0.0)
+            if invite_at > 0 and (float(moment) - invite_at) > _ccb.CCB_INVITE_TIMEOUT_SECONDS:
+                _ccb.clear_consent(user_state)
+                user_state["ccb_invite_pending"] = 0.0
+                user_state["ccb_invite_expired_at"] = float(moment)
+                self._core._scope.mark_dirty()
+                consent = _ccb.CONSENT_NONE
         if consent == _ccb.CONSENT_CANDIDATE and not _ccb._recent_stamp(user_state.get("ccb_candidate_at"), moment, _ccb.CCB_CONSENT_TIMEOUT_SECONDS):
             _ccb.clear_consent(user_state)
             self._core._scope.mark_dirty()
@@ -845,39 +848,19 @@ class EmotionLayer:
             except (TypeError, ValueError):
                 res = None
         if res is not None and not in_scene and not active_consent:
+            # 用户侧明确拒绝/强迫是“这一轮不能继续”的停止信号，但不抹掉
+            # 她自己的意愿判断（self_consent / evaluate 仍按她自己的数算）。
+            if coerced or refused:
+                return None
             score, text, stage = res
             if consent in (_ccb.CONSENT_PROPOSED, _ccb.CONSENT_CONTINUE_PENDING):
                 return None
             _ccb.mark_consent_candidate(user_state, moment, score=score, stage=stage, line=text)
             user_state["ccb_candidate_at"] = float(moment)
             self._core._scope.mark_dirty()
-            return score, "她有亲近你的念头；这只是想法，还没有开始。先自然地问对方是否愿意，等到明确答复后再决定；不要把沉默或含糊当作同意。"
+            return score, "她此刻对你有亲近的念头；这只是她自己的心思，不是已经开始。要不要靠近、怎么靠近，由她自己决定。"
         if res is None:
-            # 只有「该不该进入」的门槛**真的掉下去了**，才算场景结束、清掉场景状态。
-            # 冷却期内 / 当日已达上限 / 群里 / 精力见底 都是**暂时的**——原来一律
-            # reset_state() 会把 ccb_last_at / ccb_turns / ccb_done_count 一起清掉：
-            # 冷却随之失效（下一轮又能触发），一辈子的次数也归零。
-            # v3.1.66：她自己说「没那个心思」就是结束——不再等数值门槛掉下去。
-            # 数值门槛只在没接主体层（ccb_use_self_model 关掉）时才是判据。
-            her_declined = self_consent is not None and not bool(
-                getattr(self_consent, "allowed", False)
-            )
-            if float(user_state.get("ccb_stage", 0.0) or 0.0) > 0 and (her_declined or _ccb.scene_lapsed(
-                is_group=is_group,
-                persona_prompt=persona_prompt,
-                affection=affection,
-                base_affection=base_affection,
-                libido=libido,
-                base_libido=base_libido,
-                libido_min=libido_min,
-                libido_rise=libido_rise,
-                affection_min=affection_min,
-                affection_rise=affection_rise,
-                affection_deep=affection_deep,
-                coerced=coerced,
-            )):
-                _ccb.reset_scene(user_state)
-                _ccb.clear_consent(user_state)
+            # 只有安全闸/总开关关闭才会走到这里；不再因“没那个心思”清场景。
             return None
         score, text, stage = res
         # 同一条用户消息可能触发多次 LLM 请求，而这里是**读路径**：每次都推进的话，
@@ -1117,6 +1100,25 @@ class EmotionLayer:
         except Exception:  # noqa: BLE001
             bg = ""
         note = "，".join(part for part in (bg, scene, feeling) if part)
+        # 场景内的情绪耦合：亲近欲/好感/精力/余韵/场景分也进入她的内心话。
+        try:
+            profile = self._core._scope.peek_user(user_id, "mood") or {}
+            scene_at = _num(user_state.get("ccb_scene_at"), 0.0)
+            scene_score = _num(user_state.get("ccb_scene_score"), -1.0)
+            if not _ccb.scene_score_fresh(scene_at, moment):
+                scene_score = -1.0
+            mood_bits = _ccb.scene_mood_bits(
+                profile,
+                energy=float(self._core.energy.energy),
+                scene_score=scene_score,
+                aftercare_left=max(
+                    0.0, _num(user_state.get("ccb_aftercare_until"), 0.0) - moment
+                ),
+            )
+            if mood_bits:
+                note = "，".join(part for part in (note, *mood_bits) if part)
+        except Exception:
+            pass
         return f"{text}（{note}）" if note else text
 
 

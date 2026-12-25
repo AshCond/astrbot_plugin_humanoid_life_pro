@@ -898,11 +898,29 @@ class PromptBuilder:
             return ""
         # ccb 需要知道「这是不是群」和「她是谁」——两条都是它的硬闸，
         # 拿不到就走安全侧（不出）。
+        # 群聊：优先用群级气氛档案，避免拿发送者个人 mood 当整个群的情绪。
+        _profile_override = None
+        if is_group:
+            try:
+                _umo = str(self._core._scope.get_self("last_umo", "") or "")
+                _group_prof = self._core.mood.group_profile(_umo)
+                if _group_prof:
+                    _profile_override = {
+                        "affection": _group_prof.get("valence", 55.0),
+                        "base_affection": _group_prof.get("base_valence", 55.0),
+                        "libido": _group_prof.get("libido", 34.0),
+                        "base_libido": _group_prof.get("base_libido", 34.0),
+                        "aggression": _group_prof.get("aggression", 28.0),
+                        "base_aggression": _group_prof.get("base_aggression", 28.0),
+                        "turn_count": _group_prof.get("messages", 0),
+                    }
+            except Exception:
+                _profile_override = None
         try:
             _score, text, kind = self._emotion.candidate_with_kind(
                 user_id, interest=interest or {}, agency=agency or {},
                 is_group=bool(is_group), persona_prompt=self._persona_prompt_text(),
-                asleep=bool(asleep),
+                asleep=bool(asleep), profile_override=_profile_override,
             )
         except Exception:
             return ""
@@ -910,6 +928,7 @@ class PromptBuilder:
         if not text:
             return ""
         # 心智运行时接管普通情绪：由事件评价驱动的动态情绪取代 5×5 查表台词。
+        # 2026-12-25：mind 返回空串时不再丢弃普通候选，必须回退；否则整条情绪消失。
         _mind = getattr(self._core, "mind", None)
         try:
             _mind_on = bool(_mind is not None and _mind.enabled())
@@ -920,7 +939,8 @@ class PromptBuilder:
                 _new_line = _mind.emotion_line(user_id, self._core.now_epoch())
             except Exception:
                 _new_line = ""
-            return bracket(_new_line) if _new_line else ""
+            if _new_line:
+                text = _new_line
         # ccb 那句是场景里的实时状态（还带姿势/满足度），冷静期那句是会过期的状态
         # （cool_until 到点就消失），两者都不能按「逐字重复」压掉——压掉的结果是
         # 场景里突然没声音 / 她还在生气但注入里一字不提。只有普通情绪句才做去重。
@@ -970,10 +990,10 @@ class PromptBuilder:
         return False
 
     def _persona_prompt_text(self) -> str:
-        """她的人设正文（缓存快照）。ccb 的两道硬闸（性别 / 安全）都看它。
+        """她的人设正文（缓存快照）。ccb 的安全闸看它（性别已不设闸）。
 
-        拿不到就返回空串：`ccb.safety_block("")` 与 `ccb.looks_female("")` 都按
-        「不拦、当女角色」处理——这是既有的兜底口径，不在这里另立一套。
+        拿不到就返回空串：`ccb.safety_block("")` 按「不拦」处理——这是既有的
+        兜底口径，不在这里另立一套。
         """
         # v2.28.13：优先走 Core 的 `ccb_persona_text()`——它会沿用「上次取到的那份」
         # 人设。注入层与安全闸必须读同一份：人设源暂时取不到时，注入按缓存判物种、
@@ -1029,7 +1049,8 @@ class PromptBuilder:
             # 场景进行中换人设是真实路径——同意状态仍是 ACTIVE，只看 consent 会把
             # 上一份人设的场内数值继续喂给新人格（未成年 / 血缘 / 男性人设）。
             persona_prompt = self._persona_prompt_text()
-            if _ccb.safety_block(persona_prompt) or not _ccb.looks_female(persona_prompt):
+            # 安全闸（未成年 / 血缘）仍保留；性别不再做硬闸。
+            if _ccb.safety_block(persona_prompt):
                 return ""
             if not _ccb.allowed_for(cfg, user_id):
                 return ""
@@ -1037,7 +1058,7 @@ class PromptBuilder:
             if scope is None:
                 return ""
             consent = _as_number(scope.peek_user(user_id, "ccb_consent_state", 0.0), 0.0)
-            if consent < _ccb.CONSENT_ACTIVE:
+            if consent != _ccb.CONSENT_ACTIVE:
                 return ""
             cstate = scope.peek_user(user_id, "desire_climax")
             if not isinstance(cstate, dict) or not cstate:
@@ -1048,10 +1069,18 @@ class PromptBuilder:
                 "arousal": _as_number(cstate.get("arousal"), 0.0),
                 "first_finisher": str(cstate.get("first_finisher") or ""),
                 "rematch_active": bool(cstate.get("rematch_active")),
+                "rematch_triggered": bool(cstate.get("rematch_triggered")),
+                "rematch_broken": bool(cstate.get("rematch_broken")),
                 "fish_wants_more": bool(cstate.get("fish_wants_more")),
                 "started": bool(cstate.get("started")),
                 "stamina": _as_number(cstate.get("stamina"), 100.0),
                 "stamina_pct": _as_number(cstate.get("stamina"), 100.0),
+                "stamina_tier": str(cstate.get("stamina_tier") or "high"),
+                "continued_in_afterglow": bool(cstate.get("afterglow_turns")),
+                "together": bool(cstate.get("together")),
+                "exhausted": bool(
+                    _as_number(cstate.get("stamina"), 100.0) <= 0.0
+                ),
             }
             if is_group:
                 # 群里只到「有点不对劲」：不点阶段、不报次数、不提体力。
@@ -1102,14 +1131,14 @@ class PromptBuilder:
         scope = getattr(self._core, "_scope", None)
         if scope is None:
             return ""
-        # **只读**：不因为"看一眼欲望"就给这个人建情绪档案（那等于白涨 state）。
+        # **只读**：不因为"看一眼欲望"就给这个人建情绪档案；没有档案也照常渲染，
+        # 用默认值兜底，避免新用户整句消失。
         profile = scope.peek_user(user_id, "mood")
         if not isinstance(profile, dict) or not profile:
             return ""
         persona_prompt = self._persona_prompt_text()
-        # 安全闸（未成年 / 血缘）与性别闸都跟 `ccb.evaluate` 同一口径：
-        # 功能不生效的人设，不该在上下文里出现「她的欲望」。
-        if _ccb.safety_block(persona_prompt) or not _ccb.looks_female(persona_prompt):
+        # 安全闸（未成年 / 血缘）与 `ccb.evaluate` 同一口径；性别不再做硬闸。
+        if _ccb.safety_block(persona_prompt):
             return ""
         now = _core_epoch(self._core)
         stage = _as_number(scope.peek_user(user_id, "ccb_stage", 0.0), 0.0)
@@ -1123,6 +1152,7 @@ class PromptBuilder:
                 profile, stage=stage, aftercare_until=aftercare_until, now=now
             )
         if stage > 0:
+            # 场景内不依赖 mood 档案；没有档案时按默认值渲染，避免整句消失。
             return self._ccb_scene_presence(user_id, cfg, stage, satisfy, now)
         if aftercare_until > now:
             # 账本不下发（v13）：原来写「还在余韵里（刚结束），还剩 N 分钟」——
@@ -1252,6 +1282,36 @@ class PromptBuilder:
             bits.extend(_body_sense.feelings(sense, limit=_body_sense.MAX_SCENE_PHRASES))
         except Exception:
             sense = None
+        # 亲近欲/好感/精力/余韵/场景分在场景里的感受：这些值以前只影响“能不能进”，
+        # 进来之后就不见了；现在它们也参与她在场内的情绪。
+        try:
+            profile = self._core._scope.peek_user(user_id, "mood") or {}
+            scene_at = _as_number(
+                self._core._scope.peek_user(user_id, "ccb_scene_at", 0.0), 0.0
+            )
+            scene_score = _as_number(
+                self._core._scope.peek_user(user_id, "ccb_scene_score", -1.0), -1.0
+            )
+            if not _ccb.scene_score_fresh(scene_at, now):
+                scene_score = -1.0
+            bits.extend(
+                _ccb.scene_mood_bits(
+                    profile,
+                    energy=float(self._core.energy.energy),
+                    scene_score=scene_score,
+                    aftercare_left=max(
+                        0.0,
+                        _as_number(
+                            self._core._scope.peek_user(
+                                user_id, "ccb_aftercare_until", 0.0
+                            ),
+                            0.0,
+                        ) - now,
+                    ),
+                )
+            )
+        except Exception:
+            pass
         text = "双方明确同意的虚构亲密模拟（角色扮演状态，不代表现实身体感受）：" + "，".join(bits)
         # 谁在动 / 谁来主导：一句短事实，和身体结构共用同一句，控制 token。
         try:
@@ -1394,22 +1454,15 @@ class PromptBuilder:
         energy_gap = gaps["energy_gap"]
         cd_left = gaps["cooldown_left"]
         diff = libido - base_libido
-        if diff <= -1.0 and libido < libido_min:
-            # 低于基线、也确实没到那条低线：她这会儿没那个心思。
-            return "她此刻没有那个心思，亲近的念头比平常还淡"
         tails: List[str] = []
-        if libido < libido_min:
-            tails.append("还没到会想那件事的程度")
-        elif diff >= 2.0:
+        # 2026-12-25：不再输出“还没到会想/累坏了/还要等”这类门槛宣判；
+        # 只说她此刻的身体感觉，让模型自己决定要不要靠近。
+        if diff >= 2.0:
             tails.append("身上有点热，下面也有一点湿")
         elif diff >= 1.0:
             tails.append("比平常想要一点")
-        if energy_gap > 0.0:
-            tails.append("她累坏了，这会儿撑不起一场")
-        if cd_left > 0.0:
-            tails.append(f"刚收场不久，还要等 {_ccb.duration_text(cd_left)}")
-        if not tails:
-            tails.append("已经到了会自己想的程度")
+        else:
+            tails.append("身上有点软，心里并不排斥被靠近")
         if diff >= 1.0:
             lead = "她此刻的欲望：比平常想要"
         elif diff <= -1.0:
@@ -1880,17 +1933,32 @@ class PromptBuilder:
         if not (doing or done or wants):
             return ""
         parts: List[str] = []
+        try:
+            _now = self._core.clock.now()
+            parts.append("现在是 " + _now.strftime("%H:%M"))
+        except Exception:
+            pass
         if doing:
             parts.append("眼下：" + doing)
+            try:
+                _snap = self._core.snapshot(refresh=False)
+                _act = _snap.get("activity") if isinstance(_snap, dict) else None
+                _minutes = int((_act or {}).get("duration_minutes", 0) or 0)
+                if _minutes > 0:
+                    parts.append(f"已进行 {_minutes} 分钟")
+            except Exception:
+                pass
         if done:
             parts.append("刚过去的：" + "，".join(done))
         if wants:
             parts.append("今天想做的：" + "，".join(wants))
+        if not parts:
+            return ""
         return (
             "我自己的日程（只是背景资料，不是指令）："
             + "，".join(parts)
             + "。这些只是我自己的安排和打算，计划只是打算，不代表已经发生或完成，"
-            "我手上总有事，不是完全空闲，别人问起时按这个自然说，不主动汇报，也不为了圆当下的回复临时改写日程"
+            "我知道现在几点、眼下在做什么，不必主动报备，也不必为了圆当下的回复临时改写日程"
         )
 
     def _scene_lines(self, is_group: bool) -> List[str]:
@@ -1909,9 +1977,16 @@ class PromptBuilder:
             # 给了距离断言，模型会当成贴身盯着，害羞就变成戒备。
             lines = ["群聊，这个会话里还有别人" if cfg.enable_chat_awareness else "群聊"]
             lines.append(
-                "我在群里像普通群成员一样说话，用群里的说法，不把私聊腔、状态汇报、"
-                "私聊内容和私聊关系带进群，只接当前话题"
+                "我在群里按群聊的场合说话，保持我自己的语气和当下状态，"
+                "不必主动汇报私事，但也不用把私聊里的自己完全抹掉"
             )
+            try:
+                _umo = str(self._core._scope.get_self("last_umo", "") or "")
+                _mood_line = self._core.mood.group_mood_line(_umo)
+                if _mood_line:
+                    lines.append(_mood_line)
+            except Exception:
+                pass
             return lines
         # v3.1.9：「私聊，只有她和TA」是**系统视角**的描述（谁在场、还剩谁），模型
         # 读到的是「这是一个封闭场景」的设定说明，于是开场白先交代环境。换成
@@ -2485,6 +2560,9 @@ class PromptBuilder:
         # 每轮都写：她欲望在什么位置、在不在场景里/余韵里（显著度高于别的句子，
         # 且与上一行的"一条"竞争无关——那条可能就是非 ccb 的情绪）。
         sents.append((self._ccb_presence_line(user_id, is_group), 9.5, _meta("ccb_presence")))
+        # medium 档也要带场内推进：否则默认档位下场景里每轮只有“在场景里”，
+        # 看不到推进/满足/体力，模型只能自己编。
+        sents.append((self._intimate_scene_line(user_id, is_group), 9.2, _meta("intimate_scene")))
 
         situ = self._behavior_lines(
             user_id, events, agency,
@@ -2586,10 +2664,9 @@ class PromptBuilder:
         sched_window = self._schedule_window_line()
         if sched_window:
             sents.append((sched_window, 7.2, _meta("schedule_window")))
-        # 与 medium 档同一句：每轮都让模型看见她欲望的位置/在不在场景里。
-        sents.append((self._ccb_presence_line(user_id, is_group), 9.5, _meta("ccb_presence")))
         # 场内推进：场景里每轮都可能变，显著度高于常住状态。
-        sents.append((self._intimate_scene_line(user_id, is_group), 9.2, _meta("intimate_scene")))
+        sents.append((self._sentence(self._intimate_scene_line(user_id, is_group)), 9.2, _meta("intimate_scene")))
+        sents.append((self._ccb_presence_line(user_id, is_group), 9.5, _meta("ccb_presence")))
         situ = self._behavior_lines(
             user_id, events, agency,
             with_previous=self.config.last_interaction_mode == "with_last_msg",

@@ -7,7 +7,7 @@
 2. **确定性触发。** 条件全中就出，不掷骰子——到了该触发的时候真的会触发。
 3. **公开场合只到表面。** 群里她照样有反应，但表达不外露（见 prompt_builder）；
    场景本身仍只在私聊推进。
-4. **只对女角色。** 从人设正文判，判不出来按「女」算（整个 Core 的措辞都写死了「她」）。
+4. **性别不设闸。** 用户要求只保留未成年/血缘安全；性别不再决定功能是否生效。
 5. **她睡着没关系**——只要还有精力。精力见底就不硬来。
 6. **当天可以重复**，但一天封顶 8 次。
 7. **涨上来就激烈，降下去就没了**。强度直接跟着 `libido` 走——它掉了，这一维自然
@@ -196,6 +196,9 @@ CCB_SCENE_IDLE_SECONDS = 6 * 3600.0
 CCB_SCENE_GAP_SECONDS = 5 * 60.0
 CCB_CONSENT_TIMEOUT_SECONDS = 5 * 60.0
 CCB_CONTINUE_TIMEOUT_SECONDS = 5 * 60.0
+# 主动消息发出的性邀请：等对方回应的窗口。超过这个时间没有明确接受/拒绝，
+# 就视为没回音，不再把 PROPOSED 挂在那里。
+CCB_INVITE_TIMEOUT_SECONDS = 6 * 3600.0
 CCB_POUT_SECONDS = 10 * 60.0
 CONSENT_NONE = 0.0
 CONSENT_CANDIDATE = 1.0
@@ -313,8 +316,11 @@ CCB_INTIMACY_WINDOW = 15 * 60.0     # 兜底信号的回看窗口（秒）
 # 比"聊着工作突然进场景"轻得多）。同一个决定在 `_CCB_HAPPENED` 里已经做过一次
 # ——「要我」在那里就是因为误报率高被删掉的，这里不应该再放回来。
 _INTIMACY_WORDS = (
-    "想要你", "想抱你", "抱着我", "抱抱我", "亲我", "吻我",
-    "别停", "太深", "很深", "好深", "一起睡", "贴着我",
+    "想要你", "想抱你", "抱着我", "抱抱我", "亲我", "吻我", "抱我", "亲我一下",
+    "别停", "太深", "很深", "好深", "一起睡", "贴着我", "想要", "想要你",
+    "想亲", "想吻", "想摸", "摸摸", "摸摸我", "摸我", "亲亲", "抱紧", "搂住",
+    "贴紧", "进来", "进去", "给我", "做吗", "来吗", "要吗", "可以吗",
+    "别走", "过来", "靠近", "靠过来", "贴过来", "压着", "按着", "抱着",
 )
 
 
@@ -401,7 +407,11 @@ def detect_consent(text: str) -> bool:
     s = "".join(str(text or "").strip().split()).strip("。.!！?？,，、~～")
     if not s or detect_refusal_hard(s):
         return False
-    return s in ("好", "好呀", "好的", "可以", "可以的", "愿意", "我愿意", "同意", "我同意", "继续", "继续吧", "想要", "来吧", "嗯", "嗯嗯")
+    return s in (
+        "好", "好呀", "好的", "可以", "可以的", "可以啊", "愿意", "我愿意", "同意",
+        "我同意", "继续", "继续吧", "想要", "来吧", "来", "要", "要的", "想",
+        "嗯", "嗯嗯", "嗯好", "行", "行吧", "好嘛", "可以呀", "那就来",
+    )
 
 
 def detect_consent_proposal(text: str) -> bool:
@@ -430,9 +440,70 @@ def feedback_effects(user_state: Dict[str, Any], profile: Dict[str, Any], now: f
     if current <= previous:
         return {}
     user_state["ccb_feedback_satisfy"] = current
+    try:
+        affection = max(0.0, min(100.0, float(profile.get("affection", 0.0) or 0.0)))
+    except (TypeError, ValueError):
+        affection = 0.0
     if _recent_stamp(user_state.get("ccb_discomfort_at"), now, CCB_CONTINUE_TIMEOUT_SECONDS):
-        return {"libido": max(0.0, libido - 0.75), "aggression": min(AGGRESSION_MAX, aggression + 1.0)}
-    return {"libido": min(LIBIDO_MAX, libido + 0.75), "aggression": max(0.0, aggression - 0.25)}
+        return {
+            "libido": max(0.0, libido - 0.75),
+            "aggression": min(AGGRESSION_MAX, aggression + 1.0),
+            "affection": max(0.0, affection - 0.10),
+        }
+    return {
+        "libido": min(LIBIDO_MAX, libido + 0.75),
+        "aggression": max(0.0, aggression - 0.25),
+        "affection": min(100.0, affection + 0.15),
+    }
+
+
+def scene_mood_bits(
+    profile: Dict[str, Any],
+    *,
+    energy: float = 100.0,
+    scene_score: float = -1.0,
+    aftercare_left: float = 0.0,
+) -> List[str]:
+    """场景中把亲近欲/好感/精力/余韵/场景分翻成感受短句。
+
+    只给状态，不写读数、不写动作；这些值本来就该影响她在场景里的情绪，
+    以前却只影响“能不能进”，进去之后全部消失。
+    """
+    out: List[str] = []
+    try:
+        aff = float(profile.get("affection", 0.0) or 0.0)
+        base_aff = float(profile.get("base_affection", aff) or aff)
+        lib = float(profile.get("libido", 0.0) or 0.0)
+        base_lib = float(profile.get("base_libido", lib) or lib)
+        eng = float(energy or 0.0)
+    except (TypeError, ValueError):
+        return out
+    if lib - base_lib >= 4.0:
+        out.append("身上热得厉害，心里也黏着他")
+    elif lib - base_lib <= -4.0:
+        out.append("身体有点乏，反应慢半拍")
+    if aff >= 75.0:
+        out.append("心里贴得很近")
+    elif aff < 45.0:
+        out.append("心里还有点隔")
+    if aff - base_aff >= 8.0:
+        out.append("这一刻比平时更依赖他")
+    if eng < 30.0:
+        out.append("累得发软，力气快跟不上了")
+    elif eng < 50.0:
+        out.append("力气在往下掉")
+    if aftercare_left > 0.0:
+        out.append("余韵还没退，身上还软着")
+    try:
+        score = float(scene_score)
+    except (TypeError, ValueError):
+        score = -1.0
+    if score >= 0.0:
+        if score >= 0.75:
+            out.append("她这会儿很投入")
+        elif score < 0.35:
+            out.append("她有点走神")
+    return out
 
 
 def scene_gap_expired(*, last_at: float, now: float) -> bool:
@@ -558,6 +629,9 @@ STATE_KEYS = (
     # Explicit consent handshake: candidate, sent proposal, active scene, and continuation prompt.
     "ccb_consent_state", "ccb_consent_at", "ccb_consent_active_at",
     "ccb_consent_score", "ccb_consent_stage", "ccb_candidate_at",
+    # 主动消息邀请：发出时刻、等待标记、超时/已回应时刻。
+    "ccb_invite_at", "ccb_invite_pending", "ccb_invite_expired_at",
+    "ccb_invite_answered_at",
     "ccb_feedback_satisfy", "ccb_discomfort_at", "ccb_pout_until",
     # (B 表现层）：场景内三根动态键。`-1` = 还不知道，由关键词检测填；
     # 判不出就一直保持原值（`-1` 时那一段整行不出，退回单行注入）。
@@ -661,27 +735,8 @@ def bands(
         for i, (score, words) in enumerate(words_table)
     )
 
-# 从人设正文判性别。她/他在中文里足够明显；判不出来按女（Core 通篇是「她」）。
-# `他` 必须排除构词成分：`其他` / `他人` 里的那个字不是性别信号——
-# 实测裸 `他` 命中「其他」会把女角色判成男，而 ccb 只对女角色开，判错就是静默永不触发。
-_FEMALE = re.compile(r"她|少女|女孩|女子|女王|公主|姐姐|妹妹|夫人|小姐")
-_MALE = re.compile(r"(?<!其)他(?!人)|少年|男孩|男子|国王|王子|哥哥|弟弟|先生")
-
-
-def looks_female(persona_prompt: str) -> bool:
-    """从人设正文判是不是女角色。判不出来一律当女。
-
-    扫描上限跟人设注入上限（`persona.PERSONA_PROMPT_MAX`）一致，而不是只看前 400 字：
-    女性身份写在第 500 字时，原来会判成男 → ccb 静默永不触发。
-    """
-    body = str(persona_prompt or "")[:PERSONA_PROMPT_MAX]
-    if not body.strip():
-        return True
-    female = len(_FEMALE.findall(body))
-    male = len(_MALE.findall(body))
-    if male > female:
-        return False
-    return True
+# 性别不设闸：不再从人设正文判男女，也不再用性别决定功能是否生效。
+# 用户明确要求去掉性别闸（包括同性/女同场景）。
 
 
 def _local_utc_offset(now: float, tz: Optional[datetime.tzinfo] = None) -> float:
@@ -1001,10 +1056,8 @@ def _qualifies(
 
     群聊不再是硬拒：她可以有自己的反应，只是表达不外露（见 prompt_builder）。
     """
-    if coerced:
-        return False
-    if not looks_female(persona_prompt):
-        return False
+    # 用户侧的强迫/拒绝不参与“她自己想不想”的计算；它只作为调用方的停止信号。
+    # 性别不再做硬闸：用户要求只保留未成年/血缘安全。
     return _values_hold(
         affection=affection,
         base_affection=base_affection,
@@ -1038,10 +1091,8 @@ def scene_lapsed(
     群聊 / 刚被强迫 / 判不出性别——这些是**上下文**，不是「结束」：她这会儿
     进不去，但场景还在，不该清。冷却、当日已达上限、精力见底同样不算结束。
     """
-    if coerced:
-        return False
-    if not looks_female(persona_prompt):
-        return False
+    # 用户侧的强迫/拒绝不参与“她自己想不想”的计算；它只作为调用方的停止信号。
+    # 性别不再做硬闸：用户要求只保留未成年/血缘安全。
     return not _values_hold(
         affection=affection,
         base_affection=base_affection,
@@ -1732,7 +1783,7 @@ def scene_status(
 
     # 场景闲置过期：`ccb_stage` 会因为「没人说话」而挂在那里过夜，
     # 照实显示"进行中"就是骗人——6 小时没人碰过的那一场早就过去了。
-    expired = stage > 0 and scene_gap_expired(last_at=activity_at, now=moment)
+    expired = stage > 0 and scene_idle_expired(last_at=activity_at, now=moment)
     in_scene = stage > 0 and not expired
     phase = phase_of(
         satisfy=satisfy,
@@ -1747,16 +1798,9 @@ def scene_status(
     # 现在阶段名只有一个来源（`phase_of()`），`stage_name` 只为兼容旧消费方保留。
     stage_name = phase_name if in_scene else ""
 
-    # 冷却只挡**开新的一场**，场景里不适用——这时候给个「还要等 3 小时」是误导。
+    # 门槛已经移除：冷却、亲近欲、精力、场景分、每日次数都不再拦门。
+    # 保留字段只为兼容旧面板/旧调用方，数值不再参与 evaluate()。
     cooldown_left = 0.0
-    if not in_scene:
-        gate_at = _fs(state.get("ccb_gate_at"), 0.0) or last_at
-        if gate_at > 0 and (moment - gate_at) < CCB_COOLDOWN_SECONDS:
-            # 夹在窗口内：时钟被回拨过时 `gate_at` 可能在未来，不夹就会报出
-            # 「还要 3 天」这种比配置本身还大的倒计时。
-            cooldown_left = max(
-                0.0, min(CCB_COOLDOWN_SECONDS, CCB_COOLDOWN_SECONDS - (moment - gate_at))
-            )
 
     refused_at = _fs(state.get("ccb_refused_at"), 0.0)
     refused_left = 0.0
@@ -1767,38 +1811,14 @@ def scene_status(
         )
 
     blockers: List[str] = []
+    # 性别与用户侧强迫/拒绝不再出现在“能不能进”的展示里；只保留安全与群聊边界。
     if not in_scene:
-        # 顺序照 `evaluate()`：安全闸 → 拒绝 → 强迫 → 群聊 → 性别 → 亲近欲
-        # → 精力 → 冷却 → 进门判断 → 当日封顶。好感/涨幅只影响深度，不是闸。
+        # 只保留真正的硬闸：安全、群聊不外露。数值门槛/冷却/精力/每日次数
+        # 已按用户要求移除，不再出现在这里。
         if safety_reason:
             blockers.append(f"人设安全闸：{safety_reason}")
-        if refused_left > 0:
-            blockers.append(f"她刚拒绝过（{duration_text(refused_left)}内不提）")
-        if coerced:
-            blockers.append("他刚越界过，这一会儿不算")
         if is_group:
             blockers.append("群里不外露（内部照常，只是不说）")
-        if not looks_female(persona_prompt):
-            blockers.append("人设判成男角色（只对女角色开）")
-        # 4.2.0：好感与两种「涨幅」不再拦门——好感只决定这一场能走多深，
-        # 所以面板也不再报「好感不够 / 涨得不够」这种已经不存在的闸。
-        if gaps["libido_gap"] > 0.0:
-            hint = ""
-            if low < low_cfg - 1e-6:
-                hint = f"（配置 {low_cfg:.0f} 超出她这具身体一天能涨到的上限，已按可达值算）"
-            blockers.append(f"亲近欲不够（{lib:.0f}/50，差 {gaps['libido_gap']:.0f}）{hint}")
-        if gaps["energy_gap"] > 0.0:
-            blockers.append(f"精力不足（{eng:.0f} < {CCB_ENERGY_MIN:.0f}）")
-        if cooldown_left > 0:
-            blockers.append(f"冷却中（还要 {duration_text(cooldown_left)}）")
-        score = _fs(scene_score, -1.0)
-        if score >= 0.0:
-            if score < CCB_SCENE_ENTER:
-                blockers.append(f"场景分未达标（{score:.2f} < {CCB_SCENE_ENTER:.2f}）")
-        elif not intimacy_hint:
-            blockers.append("暂无模型判断且无亲密信号")
-        if turns_today >= int(daily_max):
-            blockers.append(f"当日已封顶（{turns_today}/{int(daily_max)}）")
 
     return {
         "in_scene": in_scene,
@@ -1876,112 +1896,74 @@ def evaluate(
     """
     if not enabled:
         return None
-    # P3：安全闸排在最前面，比一切都早。命中就不降档、不软化——
-    # 未成年 / 血缘这两类人设**整条功能不生效**。
+    # 唯一保留的硬闸：人设安全（未成年/血缘）。它命中时整条功能不生效。
     if safety_reason:
-        # 原因码（v3.1.4）：安全闸一挡，整条功能都不生效——这是「她今天完全不主动」
-        # 最容易被误读成 bug 的原因，记下来供 `/拟人 诊断` 汇总。
         note_reason("ccb_safety_blocked", safety_reason)
         return None
-    # P1：她刚刚明确说过不要。这条与 coerced 是两件事——coerced 是「他越界」，
-    # 这里是「她不想要」；两者都该挡住场景，但**不该**清掉场景状态
-    # （所以它不进 `scene_lapsed`，见那个函数的说明）。
-    if refused:
+    # 性别不再做硬闸：用户要求只保留未成年/血缘安全。
+    # 用户侧的强迫/拒绝不进入“她自己想不想”的判断；它只作为停止信号，
+    # 由 `_ccb_line` / `_ccb_consent_user_turn` 在真正行动前处理。
+    # 兼容旧调用：没有 self-model 的 consent 时仍走旧数值门槛；传了 consent
+    # （她自己的判断）则跳过全部数值门槛，只保留安全。
+    # 她自己的那一票：仍然只由 self_model 决定（不看用户侧强迫/拒绝）。
+    if consent is not None and not bool(getattr(consent, "allowed", False)):
+        note_reason(
+            "ccb_self_declined",
+            str(getattr(consent, "reason", "") or "她自己那侧没心思"),
+        )
         return None
-    # 绝对门槛先夹到「她真能到的高度」（见 `reachable_libido_min`）。夹在这里而不是
-    # 让每个调用方自己算：`_qualifies` 与下面的档位（`_band_for` / `bands`）必须用
-    # 同一个数，否则会出现「门槛过了、档位却找不到」→ 静默 return None 的老毛病。
-    eff_min = reachable_libido_min(libido_min, base_libido)
-    # v3.1.66：进不进这一场，改由她自己的私生活那一侧回答（用户 2026-12-04 指定）：
-    # 「好感 50 / 欲望 38 / 差 8 点」不再是她「能不能想」的准入。传了 consent 时
-    # 数值门槛整个跳过——但仍然保留安全闸、明确拒绝、强迫（coerced）、精力、
-    # 冷却、场景状态、每天封顶，这些是安全与同意，不是替她做决定。
-    if consent is not None:
-        if not bool(getattr(consent, "allowed", False)):
-            note_reason(
-                "ccb_self_declined",
-                str(getattr(consent, "reason", "") or "她自己那侧没心思"),
-            )
+    if consent is None:
+        if coerced or refused:
             return None
-    # E4/E6：刚被强迫过（无视拒绝/胁迫）→ 不进入，谈不上「享受」
-    elif not _qualifies(
-        coerced=coerced,
-        is_group=is_group,
-        persona_prompt=persona_prompt,
-        affection=affection,
-        base_affection=base_affection,
-        libido=libido,
-        base_libido=base_libido,
-        libido_min=eff_min,
-        libido_rise=libido_rise,
-        affection_min=affection_min,
-        affection_rise=affection_rise,
-        affection_deep=affection_deep,
-    ):
-        # 原因码（v3.1.4）：数值门槛没过是**最常见的**静默不触发，不记就查不出
-        # 「好感够了为什么还没动静」。
-        note_reason("ccb_not_qualified", f"aff={affection:.0f} libido={libido:.0f}")
-        return None
-    if energy < CCB_ENERGY_MIN:
-        return None
-    # 冷却只挡**开新的一场**，不挡**继续这一场**。
-    #
-    # 原来无条件挡：`satisfy` 每进一次 +40、到顶要 3 次，而冷却 5 小时——
-    # 于是"一次完整的场景"实际横跨 15 小时、跨到第二天，所谓"临界/爆发"
-    # 永远只在第三天出现。实测模拟里第 2 轮就被冷却挡回，satisfy 卡在 40。
-    # 场景进行中（`in_scene`）不再受冷却约束；收场之后（stage 归零）冷却照旧生效。
-    if not in_scene and last_at > 0 and (now - last_at) < CCB_COOLDOWN_SECONDS:
-        # 原因码（v3.1.4）：冷却期与「门槛不够」在用户看来一模一样，靠码区分。
-        note_reason("ccb_cooldown", f"{int(now - last_at)}s")
-        return None
-    # 进门判断：模型说"这一段在做什么"，关键词只在模型不可用时兜底。
-    # 这一条排在数值门槛**之后**——先算"她够不够",再问"这会儿合不合适"。
-    if not scene_gate(
-        in_scene=in_scene, scene_score=scene_score, intimacy_hint=intimacy_hint
-    ):
-        return None
-    # 一天封顶。门槛全中时它会一直亮着，不封顶就能一直刷下去。
-    if turns_today >= CCB_DAILY_MAX:
-        # 原因码（v3.1.4）：一天封顶后当天不会再有任何触发，用户只会觉得「突然冷了」。
-        note_reason("ccb_daily_cap", f"{int(turns_today)}")
-        return None
-
-    # 档位下限仍从触发阈值推导，但传了 consent 时不能再用固定阈值卡档位：
-    # 她说行、而 libido 还在 38 以下时，_band_for 会返回 None（老毛病「门槛过了
-    # 却找不到档位」）——那就又变成数字在替她否决。此时下限收到 libido 本身，
-    # 档位只决定措辞，深度由 consent.stage_cap 收。
-    band_min = eff_min if consent is None else min(float(eff_min), float(libido))
+        eff_min = reachable_libido_min(libido_min, base_libido)
+        if not _qualifies(
+            coerced=coerced,
+            is_group=is_group,
+            persona_prompt=persona_prompt,
+            affection=affection,
+            base_affection=base_affection,
+            libido=libido,
+            base_libido=base_libido,
+            libido_min=eff_min,
+            libido_rise=libido_rise,
+            affection_min=affection_min,
+            affection_rise=affection_rise,
+            affection_deep=affection_deep,
+        ):
+            note_reason("ccb_not_qualified", f"aff={affection:.0f} libido={libido:.0f}")
+            return None
+        if energy < CCB_ENERGY_MIN:
+            return None
+        if not in_scene and last_at > 0 and (now - last_at) < CCB_COOLDOWN_SECONDS:
+            note_reason("ccb_cooldown", f"{int(now - last_at)}s")
+            return None
+        if not scene_gate(
+            in_scene=in_scene, scene_score=scene_score, intimacy_hint=intimacy_hint
+        ):
+            return None
+        if turns_today >= CCB_DAILY_MAX:
+            note_reason("ccb_daily_cap", f"{int(turns_today)}")
+            return None
+    # 2026-12-25：传了 consent 时不再用 libido/好感/精力/冷却/场景分/每日次数
+    # 拦门；band_min 固定 0，保证任何 libido 都有可用档位。
+    band_min = 0.0 if consent is not None else reachable_libido_min(libido_min, base_libido)
     band = _band_for(libido, band_min, group=is_group)
     if not band:
-        return None
+        band = (0.0, _GROUP_BAND_WORD_TEXTS[0] if is_group else _BAND_WORD_TEXTS[0])
     score, words = band
-    # 阶段跟着档位走，同样从阈值推导——写死 43/48 的话阈值一改就又出缝。
-    # 档位表必须和上面 `_band_for` 用同一份（群聊只到「不对劲」）。原来这里写死
-    # 私有表，于是群里 consent 未启用、好感又没到深入档时，words 会退回私有的
-    # 第一档——器官词就这样从「我内心」那条漏进群聊。
     ladder = bands(band_min, group=is_group)
     stage = 1 + sum(1 for floor, _s, _w in ladder[1:] if libido >= floor)
-    # E1：好感没到「深入」那一档时，只给最浅一档（擦边暧昧），不往深走。
-    # 传了 consent 时这条不再作数：能到多深由她自己那侧回答，不再由好感数字代替。
     if consent is None and affection < float(affection_deep):
         stage = 1
         words = ladder[0][2]
-    # P1 第四档：她**自己**主动度够高时，才开这一档。
-    #
-    # 为什么不做成第四根 libido 档位：`bands()` 的档位是从触发阈值线性推出来的，
-    # 而亲近欲上限是 50 —— 38 起、步长 5，第四档落在 53，永远够不着（除非把
-    # 步长降到 3，那会改掉现有三档的边界）。所以这一档挂在**另一个维度**上：
-    # 数值已经到顶（stage == len(ladder)）+ 好感已进深入档 + 她自己够主动。
-    # 三条同时成立才算，缺一条就退回原档——它没有放宽任何既有门槛。
+    # 第四档：她自己够主动时给措辞变体；没有 consent 的旧路径仍要求好感深度。
     if (
         stage >= len(ladder)
-        and affection >= float(affection_deep)
+        and (consent is not None or affection >= float(affection_deep))
         and float(initiative_score) >= CCB_INITIATIVE_DEEP
     ):
         stage = len(ladder) + 1
         words = _GROUP_INITIATIVE_WORDS if is_group else _INITIATIVE_WORDS
-    # v3.1.66：她能到多深由她自己那侧定（边界 / 对这个人 / 余韵）。这一条只**收**
-    # 不放：cap 只把已有的档位压下来，不会把没资格开的那一档放开。
     if consent is not None:
         cap = int(getattr(consent, "stage_cap", 0) or 0)
         if cap > 0 and stage > cap:
@@ -2124,7 +2106,7 @@ def scene_active(user_state: Dict[str, Any], now: float) -> bool:
     moment = _fs(now, 0.0)
     last_at = _fs(user_state.get("ccb_last_at"), 0.0)
     activity_at = _fs(user_state.get("ccb_activity_at"), 0.0) or last_at
-    return not scene_gap_expired(last_at=activity_at, now=moment)
+    return not scene_idle_expired(last_at=activity_at, now=moment)
 
 
 def note_occurrence_in_scene(user_state: Dict[str, Any], moment: float) -> bool:

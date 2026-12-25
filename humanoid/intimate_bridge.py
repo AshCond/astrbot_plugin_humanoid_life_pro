@@ -65,7 +65,7 @@ def scene_active(user_state: Dict[str, Any]) -> bool:
     """这一轮是不是真的在场景里：只信 ccb 的同意状态，不信字数。"""
     if not isinstance(user_state, dict):
         return False
-    return ccb.consent_state(user_state) >= ccb.CONSENT_ACTIVE
+    return ccb.consent_state(user_state) == ccb.CONSENT_ACTIVE
 
 
 #: 强度分档用的动作词表。ccb 的 `_ACTION_WORDS` 是「有没有动作」的**布尔**判据
@@ -137,7 +137,7 @@ def global_desire(user_state: Dict[str, Any], profile: Dict[str, Any]) -> float:
     aff = _affection(user_state, profile)
     lib = max(0.0, min(ccb.LIBIDO_MAX, _num(profile.get("libido"), 0.0)))
     lib_ratio = lib / ccb.LIBIDO_MAX if ccb.LIBIDO_MAX else 0.0
-    return max(0.0, min(100.0, 45.0 + aff * 0.25 + lib_ratio * 20.0))
+    return max(0.0, min(100.0, 20.0 + aff * 0.35 + lib_ratio * 45.0))
 
 
 def unsatisfied(user_state: Dict[str, Any], now: float) -> bool:
@@ -245,7 +245,13 @@ def advance(
         trait_level=t_lvl,
         trait_category=t_cat,
         trait_tactile=t_tactile,
-        global_desire=global_desire(user_state, {"affection": affection, "libido": _num(user_state.get("ccb_libido"), 0.0)}),
+        global_desire=global_desire(
+            user_state,
+            {
+                "affection": affection,
+                "libido": _num(user_state.get("ccb_libido"), _num(user_state.get("mood", {}).get("libido"), 0.0)),
+            },
+        ),
         unsatisfied=unsatisfied(user_state, now),
         pace=pace,
         owner_climax=owner_climax,

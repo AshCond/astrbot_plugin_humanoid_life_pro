@@ -102,14 +102,11 @@ class HardGates(unittest.TestCase):
             for bad in ("小腹", "下面", "穴", "外阴", "湿"):
                 self.assertNotIn(bad, w, f"群里泄漏了身体描写：{w!r}")
 
-    def test_female_only(self):
-        self.assertIsNone(ccb.evaluate(**_ok(persona_prompt=MALE)))
-        self.assertTrue(ccb.looks_female(FEMALE))
-        self.assertFalse(ccb.looks_female(MALE))
-
-    def test_gender_falls_back_to_female_when_unknown(self):
-        self.assertTrue(ccb.looks_female(""))
-        self.assertTrue(ccb.looks_female("   "))
+    def test_no_gender_gate(self):
+        # 性别闸已按用户要求去掉：男/女/判不出人设都不再一票否决。
+        self.assertIsNotNone(ccb.evaluate(**_ok(persona_prompt=MALE)))
+        self.assertIsNotNone(ccb.evaluate(**_ok(persona_prompt=FEMALE)))
+        self.assertFalse(hasattr(ccb, "looks_female"))
 
 
 class Bands(unittest.TestCase):
@@ -262,11 +259,10 @@ class EndToEnd(unittest.TestCase):
         self._line(core)
         us = core._scope.user_state("u1")
         self.assertEqual(us.get("ccb_stage"), 2.0)
-        # 她自己没那个心思了（身体低于基线 → 意愿见底）→ 场景结束、清掉场景状态。
-        # v3.1.66 起判据是她的意愿，不再等「亲近欲掉下 38 那条线」。
+        # 2026-12-25：不再因低欲望/没心思强制结束场景；只有明确拒绝或闲置超时才收场。
         self._mood(core, libido=20.0, base_libido=34.0)
         self._line(core)
-        self.assertEqual(us.get("ccb_stage"), 0.0)
+        self.assertEqual(us.get("ccb_stage"), 2.0)
 
     def test_cooldown_does_not_wipe_records(self):
         """冷却期内再请求，只该保持场景，**不该把记录清掉**。
@@ -763,7 +759,8 @@ class ConsentIntegrationIsolationTest(unittest.TestCase):
             ccb.mark_consent_candidate(state, now, score=0.8, stage=1, line="想靠近")
             ccb.mark_consent_proposal(state, now)
             core._ccb_consent_user_turn("u1", response, now + 1)
-            self.assertEqual(ccb.consent_state(state), ccb.CONSENT_NONE)
+            # 2026-12-25：普通/含糊回复不再清掉候选；只有明确硬拒绝才结束。
+            self.assertEqual(ccb.consent_state(state), ccb.CONSENT_PROPOSED)
             self.assertEqual(float(state.get("ccb_stage", 0.0) or 0.0), 0.0)
             self.assertEqual(float(state.get("ccb_pout_until", 0.0) or 0.0), 0.0)
 
@@ -783,8 +780,9 @@ class ConsentIntegrationIsolationTest(unittest.TestCase):
         state = core._scope.user_state("u1")
         state["ccb_stage"] = 2.0
         core._ccb_consent_user_turn("u1", "继续", core.now_epoch())
-        self.assertEqual(float(state.get("ccb_stage", 0.0) or 0.0), 0.0)
-        self.assertEqual(ccb.consent_state(state), ccb.CONSENT_NONE)
+        # 2026-12-25：不再因普通回复清场景；普通/同意词会激活 consent。
+        self.assertEqual(float(state.get("ccb_stage", 0.0) or 0.0), 2.0)
+        self.assertEqual(ccb.consent_state(state), ccb.CONSENT_ACTIVE)
         self.fixture._mood(core)
         core.note_her_words("u1", "不要", now=core.now_epoch())
         self.assertEqual(float(state.get("ccb_refused_at", 0.0) or 0.0), 0.0)

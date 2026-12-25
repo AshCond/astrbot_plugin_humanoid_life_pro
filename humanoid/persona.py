@@ -179,6 +179,38 @@ async def _call_persona_resolver(
     return await resolver(**kwargs)
 
 
+async def _prefer_platform_persona(mgr: Any, umo: str, persona: Persona) -> Persona:
+    """Unbound conversation: use the platform-named persona instead of global default.
+
+    In multi-bot deployments the AstrBot platform instance id is the bot/persona
+    name (e.g. 露娜/阿莉娜). Without this, every unbound conversation falls back
+    to the global default persona (娜莉灵) and all bots share one voice.
+    """
+    if not isinstance(persona, Persona) or persona.source == NO_PERSONA:
+        return persona
+    platform_name = str(umo or "").split(":", 1)[0].strip()
+    if not platform_name:
+        return persona
+    current_name = str(persona.name or "").strip()
+    if current_name == platform_name:
+        return persona
+    getter = getattr(mgr, "get_persona", None)
+    if not callable(getter):
+        return persona
+    try:
+        candidate = getter(platform_name)
+        if inspect.isawaitable(candidate):
+            candidate = await candidate
+    except Exception:
+        return persona
+    if not candidate:
+        return persona
+    preferred = _to_persona(candidate, "平台同名人格", platform_name)
+    if not preferred.prompt.strip():
+        return persona
+    return preferred
+
+
 async def resolve_persona(context: Any, umo: str = "") -> Persona:
     """解析该会话来源上真正生效的人格。拿不到时返回空 Persona 而不抛错。"""
     mgr = getattr(context, "persona_manager", None)
@@ -213,16 +245,25 @@ async def resolve_persona(context: Any, umo: str = "") -> Persona:
         if first == NO_PERSONA_MARKER:
             return Persona(name="", prompt="", source=NO_PERSONA)
         if isinstance(resolved, (tuple, list)) and len(resolved) >= 2 and resolved[1]:
-            return _to_persona(resolved[1], "会话生效人格", str(resolved[0] or ""))
+            persona = _to_persona(resolved[1], "会话生效人格", str(resolved[0] or ""))
+            if not conv_persona_id:
+                persona = await _prefer_platform_persona(mgr, umo, persona)
+            return persona
 
     default_getter = getattr(mgr, "get_default_persona_v3", None)
     if default_getter is not None:
         try:
-            return _to_persona(await default_getter(umo or None), "默认人格")
+            persona = _to_persona(await default_getter(umo or None), "默认人格")
+            if not conv_persona_id:
+                persona = await _prefer_platform_persona(mgr, umo, persona)
+            return persona
         except Exception:
             pass
 
-    return _to_persona(getattr(mgr, "selected_default_persona_v3", None), "默认人格")
+    persona = _to_persona(getattr(mgr, "selected_default_persona_v3", None), "默认人格")
+    if not conv_persona_id:
+        persona = await _prefer_platform_persona(mgr, umo, persona)
+    return persona
 
 
 # 人设可能在面板里被改，缓存太久会让改完要等到明天才生效；日程一天只生成 1~2 次，

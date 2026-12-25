@@ -122,8 +122,26 @@ def default_state(today: str = "", cycle_day: int = 1) -> dict[str, Any]:
     }
 
 
-def seed_cycle_day(today: str, cycle_length: int = 28) -> int:
-    digest = hashlib.md5(today.replace("-", "").encode("utf-8")).hexdigest()[:8]
+PERSONA_ID_PREFIX = "persona-id:"
+
+
+def persona_seed_key(role_id: str) -> str:
+    """人格角色的种子键：只取人格 id，不把内部 role_id 前缀带进去。
+
+    非人格角色（webchat / 旧账号桶）没有 persona id，保留原 role_id 兜底；
+    这样旧角色不会因为拿不到人格 id 而全部撞到同一个种子。
+    """
+    rid = str(role_id or "")
+    if rid.startswith(PERSONA_ID_PREFIX):
+        return rid[len(PERSONA_ID_PREFIX):] or rid
+    return rid
+
+
+def seed_cycle_day(today: str, cycle_length: int = 28, role_id: str = "") -> int:
+    """按人格 id 与日期播周期日；空键时保持旧行为（兼容旧调用）。"""
+    key = persona_seed_key(role_id)
+    raw = f"{today.replace('-', '')}:{key}" if key else today.replace("-", "")
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8]
     return int(digest, 16) % max(1, cycle_length) + 1
 
 
@@ -489,6 +507,24 @@ class StateStore:
                 role_data["users"] = {}
                 repaired = True
             self._normalize_self(role_data["self"], cycle_length)
+            # 2026-12-25：存量角色一次性按人格 id 错开周期日；只对 persona 角色做，
+            # 并写 cycle_seed_v 防止重启重复加偏移。v2 改为按 persona id 重播，
+            # 不再用 role_id 前缀参与哈希，也不再在旧值上叠加偏移。
+            try:
+                if (
+                    str(role_id).startswith(PERSONA_ID_PREFIX)
+                    and int(role_data["self"].get("cycle_seed_v", 0) or 0) < 3
+                ):
+                    _len = max(1, int(cycle_length))
+                    _key = persona_seed_key(role_id)
+                    _day = int(
+                        hashlib.sha256(_key.encode("utf-8")).hexdigest()[:8], 16
+                    ) % _len + 1
+                    role_data["self"]["current_cycle_day"] = _day
+                    role_data["self"]["cycle_seed_v"] = 3
+                    repaired = True
+            except Exception:
+                pass
             # P1-5：users 的**每一个 value** 也必须是对象。以前只修到 role 级：
             # 一个 int/字符串混进 users 就让那个用户永久失效（get_user 抛
             # AttributeError、set_user 抛 TypeError，重新 load 也修不好）。

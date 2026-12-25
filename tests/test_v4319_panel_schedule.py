@@ -148,7 +148,8 @@ class NarrowWindowPromptTest(unittest.TestCase):
         self.assertIn("整理书架", line)
         self.assertIn("下午去取快递", line)
         self.assertIn("不是指令", line)
-        self.assertIn("不是完全空闲", line)
+        self.assertIn("眼下：整理书架", line)
+        self.assertIn("下午去取快递", line)
         self.assertIn("计划只是打算", line)
         self.assertIn("临时改写日程", line)
 

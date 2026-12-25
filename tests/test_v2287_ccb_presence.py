@@ -127,8 +127,9 @@ class DesireOutsideTheScene(unittest.TestCase):
         core = _core()
         _mood(core, libido=22.0)
         text = core.build_injection("u1")
-        self.assertIn("没有那个心思", text)
-        self.assertIn("比平常还淡", text)
+        # 2026-12-25：运行时不再用 readiness 数值否决，只说她此刻的欲望。
+        self.assertIn("我此刻的欲望", text)
+        self.assertIn("比平常淡", text)
         self.assertNotRegex(text, r"\d+/\d+")
 
     def test_it_appears_even_though_ccb_did_not_fire(self):
@@ -145,8 +146,9 @@ class DesireOutsideTheScene(unittest.TestCase):
         core = _core()
         _mood(core, libido=22.0)
         text = core.build_injection("u1")
-        self.assertIn("我此刻没有那个心思", text)
-        self.assertIn("比平常还淡", text)
+        # 2026-12-25：不再输出“没有那个心思”的硬拒；只描述此刻欲望偏淡。
+        self.assertIn("我此刻的欲望", text)
+        self.assertIn("比平常淡", text)
         # 门槛算术已经不作数了，注入里不该再出现这种话
         self.assertNotIn("还没到忍不住的那条线", text)
         self.assertNotIn("还差", text)
@@ -286,10 +288,11 @@ class HardGates(unittest.TestCase):
         _mood(core)
         self._assert_absent(core.build_injection("u1"))
 
-    def test_male_persona(self):
+    def test_male_persona_no_longer_gated(self):
+        # 性别闸已去掉：男角色也能有欲望与场内数值；未成年/血缘安全闸仍保留。
         core = _core(persona=MALE)
         _mood(core)
-        self._assert_absent(core.build_injection("u1"))
+        self.assertNotEqual(core.prompt_builder._ccb_presence_line("u1"), "")
 
     def test_ccb_off_keeps_the_other_three_modes_untouched(self):
         """ccb 关掉时这条注入必须与旧版一致：任何模式下都不多一个字。"""
@@ -502,12 +505,12 @@ class IntimateSceneLine(unittest.TestCase):
         state["desire_climax"] = self._climax(arousal=90.0)
         self.assertEqual(core.prompt_builder._intimate_scene_line("u1"), "")
 
-    def test_male_persona_is_gated(self):
+    def test_male_persona_no_longer_gated(self):
         core = _core(intimate_enabled=True, persona=MALE)
         _mood(core)
         state = _in_scene(core)
         state["desire_climax"] = self._climax(arousal=90.0)
-        self.assertEqual(core.prompt_builder._intimate_scene_line("u1"), "")
+        self.assertNotEqual(core.prompt_builder._intimate_scene_line("u1"), "")
 
     def test_whitelist_denies_the_line(self):
         core = _core(intimate_enabled=True, ccb_allowed_users=["999"])
@@ -540,8 +543,8 @@ class IntimateSceneLine(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertGreaterEqual(
-            source.count("_intimate_scene_line(user_id, is_group)"), 2,
-            "注入点少于两处：medium / full 两档至少要各有一处",
+            source.count("_intimate_scene_line(user_id, is_group)"), 3,
+            "注入点少于三处：medium / full / 睡眠必需块至少要各有一处",
         )
         self.assertNotIn("self._intimate.", source, "模块别名不是实例属性，写成 self. 会静默返回空串")
 

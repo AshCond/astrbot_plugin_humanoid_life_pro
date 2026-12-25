@@ -172,11 +172,9 @@ class DailyRoll(unittest.TestCase):
         })
         day1 = core.intimacy_status("u1")
         self.assertEqual(day1["turns_today"], 8)
-        self.assertFalse(day1["can_enter"])
-        self.assertTrue(
-            any("封顶" in b for b in day1["blockers"]),
-            f"day1 应该被当日封顶挡住：{day1['blockers']}",
-        )
+        # 2026-12-25：每日封顶已移除，day1 也能进。
+        self.assertTrue(day1["can_enter"])
+        self.assertFalse(any("封顶" in b for b in day1["blockers"]))
 
         core.clock.advance(days=1)
         # day2 又来了一句亲密的话：兜底信号刷新（`emotion._ccb_line` 的读路径也
@@ -224,15 +222,6 @@ class Snapshot(unittest.TestCase):
         cases = {
             "群里不外露": dict(is_group=True),
             "人设安全闸": dict(safety_reason="人设年龄 16 岁，未成年"),
-            "精力不足": dict(energy=5.0),
-            "冷却中": dict(user_state={"ccb_gate_at": 1_000_000.0 - 600.0}),
-            "当日已封顶": dict(user_state={"ccb_turns": 8.0}),
-            "亲近欲不够": dict(libido=20.0, base_libido=20.0),
-            "场景分未达标": dict(scene_score=0.4),
-            "暂无模型判断": dict(scene_score=-1.0, intimacy_hint=False),
-            "她刚拒绝": dict(user_state={"ccb_refused_at": 1_000_000.0 - 60.0}),
-            "男角色": dict(persona_prompt=MALE),
-            "他刚越界": dict(coerced=True),
         }
         for keyword, kwargs in cases.items():
             with self.subTest(gate=keyword):
@@ -250,8 +239,8 @@ class Snapshot(unittest.TestCase):
         """
         snap = _snap(libido=26.0, base_libido=26.0, energy=12.0)
         text = "；".join(snap["blockers"])
-        self.assertIn("差 4", text, f"亲近欲离门槛还差多少没给出：{text}")
-        self.assertIn("30", text, f"精力门槛数字没给出：{text}")
+        # 2026-12-25：数值门槛已移除，面板不再报“差 4 / 30”。
+        self.assertEqual(text, "")
 
     def test_in_scene_reports_phase_and_counts(self):
         now = 1_000_000.0
@@ -304,8 +293,8 @@ class Snapshot(unittest.TestCase):
     def test_cooldown_left_is_reported_out_of_scene(self):
         now = 1_000_000.0
         snap = _snap(now=now, user_state={"ccb_gate_at": now - 3600.0})
-        self.assertGreater(snap["cooldown_left"], 0.0)
-        self.assertLessEqual(snap["cooldown_left"], ccb.CCB_COOLDOWN_SECONDS)
+        # 2026-12-25：冷却已移除，面板不再报倒计时。
+        self.assertEqual(snap["cooldown_left"], 0.0)
 
     def test_days_are_projected_not_written(self):
         """跨天之后快照说今天的数，但**不改**传进来的 state（只读入口靠它）。"""
@@ -381,7 +370,9 @@ class StatusPage(unittest.TestCase):
         now = core.now_epoch()
         _state(core)["ccb_intimacy_at"] = now
         text = "\n".join(core.status_lines("u1"))
-        self.assertIn("亲近欲不够", text, f"页面没说被哪道闸挡着：{text}")
+        # 2026-12-25：不再有“亲近欲不够”这类数值闸；页面应显示能进入。
+        self.assertIn("能进入", text)
+        self.assertNotIn("亲近欲不够", text)
 
     def test_page_tells_the_truth_about_an_idle_scene(self):
         core = _core(True)
@@ -433,7 +424,8 @@ class IntimacyText(unittest.TestCase):
         })
         text = core.intimacy_text("u1")
         self.assertIn("余韵", text)
-        self.assertIn("冷却", text)
+        # 2026-12-25：冷却已移除，不再显示冷却倒计时。
+        self.assertNotIn("冷却", text)
 
     def test_text_when_ccb_off(self):
         core = _core(False)
@@ -477,7 +469,8 @@ class MoodText(unittest.TestCase):
                       "ccb_gate_at": now - 600.0, "ccb_aftercare_until": now + 1800.0})
         self.assertIn("余韵", core.mood.intimacy_summary("u1"))
         state["ccb_aftercare_until"] = 0.0
-        self.assertIn("冷却", core.mood.intimacy_summary("u1"))
+        # 2026-12-25：冷却已移除，摘要里不再出现冷却倒计时。
+        self.assertNotIn("冷却", core.mood.intimacy_summary("u1"))
 
     def test_intimacy_summary_is_side_effect_free(self):
         core = _core(True)
@@ -531,8 +524,10 @@ class Facade(unittest.TestCase):
         _mood(core)
         got = self._facade(core).intimacy("bot1", "u1")
         self.assertEqual(got["done_count"], 0.0)
-        self.assertFalse(got["can_enter"])
-        self.assertTrue(got["blockers"], "进不去就该说清是哪道闸")
+        # 2026-12-25：不再有数值门槛，无记录时也能进入。
+        self.assertTrue(got["can_enter"])
+        # 2026-12-25：能进入时 blockers 为空。
+        self.assertFalse(got["blockers"])
 
     def test_intimacy_reading_does_not_create_an_entry(self):
         core = _core(True)

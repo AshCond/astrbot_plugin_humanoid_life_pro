@@ -957,19 +957,10 @@ class WordingGuardsTest(unittest.TestCase):
 
 
 class CcbGenderDayAndBandsTest(unittest.TestCase):
-    def test_other_is_not_a_male_signal(self):
+    def test_gender_gate_removed(self):
         from humanoid import ccb
 
-        self.assertTrue(ccb.looks_female("其他人都很温柔"), "「其他」里的他不是性别信号")
-        self.assertTrue(ccb.looks_female("你是小满，24岁。她说话很短。"))
-        self.assertFalse(ccb.looks_female("你是阿明。他说话很直接。"))
-        self.assertTrue(ccb.looks_female(""))
-
-    def test_gender_marker_past_the_old_400_char_cut_still_counts(self):
-        from humanoid import ccb
-
-        persona = "他" + "水" * 500 + "她是一个女孩，说话很轻"
-        self.assertTrue(ccb.looks_female(persona), "女性身份写在第 500 字也要算")
+        self.assertFalse(hasattr(ccb, "looks_female"), "性别闸已去掉")
 
     def test_day_index_turns_over_at_local_midnight(self):
         import time as _time

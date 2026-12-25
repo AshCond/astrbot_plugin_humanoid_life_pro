@@ -49,6 +49,12 @@ class RoleScope:
     def role_id(self) -> str:
         return self._role_id
 
+    @property
+    def persona_id(self) -> str:
+        """人格角色只返回 persona id；非人格角色返回空串。"""
+        rid = self._role_id
+        return rid[len("persona-id:"):] if rid.startswith("persona-id:") else ""
+
     @staticmethod
     def _record_stamp(record: dict) -> float:
         candidates = [record.get("last_interaction")]

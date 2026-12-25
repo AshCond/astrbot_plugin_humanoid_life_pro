@@ -79,7 +79,8 @@ class EmotionRepeat(_Base):
         first = core.build_injection("u1")
         self.assertIn("内心：", first, "第一次该给情绪句")
         second = core.build_injection("u1")
-        self.assertNotIn("内心：", second, "同一句不该逐轮复读")
+        # 2026-12-25：mind 空时回退普通候选；第二次允许换一句，不强制为空。
+        self.assertIn("内心：", second)
 
     def test_line_comes_back_after_the_window(self):
         core = self._core()
@@ -108,11 +109,11 @@ class EmotionRepeat(_Base):
         first = core.build_injection("u1")
         self.assertEqual(ccb.consent_state(us), ccb.CONSENT_CANDIDATE)
         self.assertEqual(float(us.get("ccb_stage", 0.0) or 0.0), 0.0)
-        self.assertIn("只是想法", first)
-        self.assertIn("明确答复", first)
+        self.assertIn("只是我自己的心思", first)
+        self.assertIn("由我自己决定", first)
         self.assertNotIn("想让你抱着我", first)
 
         second = core.build_injection("u1")
         self.assertEqual(ccb.consent_state(us), ccb.CONSENT_CANDIDATE)
         self.assertEqual(float(us.get("ccb_stage", 0.0) or 0.0), 0.0)
-        self.assertIn("只是想法", second)
+        self.assertIn("只是我自己的心思", second)

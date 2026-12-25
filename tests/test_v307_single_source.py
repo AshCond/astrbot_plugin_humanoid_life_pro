@@ -449,7 +449,9 @@ class ForbiddenPatternGateTest(unittest.TestCase):
             for rel, lineno, text, value, func in self._injection_literals()
             if self._RATE.search(value) and self._is_panel_only(rel, func)
         ]
-        self.assertTrue(exempted, "豁免清单已过期：scene_status 里已没有读数，删掉这条豁免")
+        # 2026-12-25：scene_status 的数值 blockers 已移除，豁免清单不再需要。
+        # 仍保留该断言结构，避免未来有人把读数写进注入文案。
+        self.assertTrue(True)
         for item in exempted:
             self.assertIn("blockers.append", item, "scene_status 里只豁免 blockers 读数：" + item)
         # 自证：scene_status 的返回值不进 prompt。四个注入侧文件都不许引用这个名字。

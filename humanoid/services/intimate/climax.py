@@ -681,7 +681,7 @@ def advance_on_user_turn(
         return _result("none", arousal=_clamp100(_safe_float(cstate.get("arousal"), 0.0)), climax_count=cnt)
 
     # 常规三档（fast / normal / slow）
-    has_drive_input = tier >= 2 or bool(reactive) or t_lvl > 0 or bool(clit_hit)
+    has_drive_input = tier >= 1 or bool(reactive) or t_lvl > 0 or bool(clit_hit)
     if not cstate.get("started") and has_drive_input:
         cstate["started"] = True
         st_init = compute_start_stamina(base_fatigue, tired_sleep)
@@ -692,24 +692,26 @@ def advance_on_user_turn(
             cstate["arousal"] = seed
 
     base = 0.0
-    if tier == 2:
-        base = 7.0
+    if tier == 1:
+        base = 6.0
+    elif tier == 2:
+        base = 14.0
     elif tier == 3:
-        base = 12.0
+        base = 28.0
     elif tier >= 4:
-        base = 19.0
+        base = 40.0
     elif reactive:
-        base = 9.0
+        base = 16.0
 
     trait_bonus = 0.0
     if t_lvl == 1:
-        trait_bonus = 10.0
+        trait_bonus = 16.0
     elif t_lvl == 2:
-        trait_bonus = 15.0
+        trait_bonus = 24.0
     elif t_lvl >= 3:
-        trait_bonus = 22.0
+        trait_bonus = 34.0
     if t_lvl > 0 and trait_category == "both":
-        trait_bonus += 6.0
+        trait_bonus += 8.0
 
     clit_bonus = CLIT_FOCUS_BONUS if clit_hit else 0.0
     raw_gain = base + trait_bonus + clit_bonus
@@ -791,12 +793,15 @@ def advance_on_user_turn(
     old_a = _clamp100(_safe_float(cstate.get("arousal"), 0.0))
     continued_ag = bool(cur_ag > 0 and (tier >= 3 or t_lvl > 0 or clit_hit))
     can_climax = (
-        tier >= 4
+        tier >= 3
         or t_lvl > 0
         or bool(clit_hit)
         or (bool(reactive) and old_a >= REACTIVE_CROSS_MIN_AROUSAL)
     )
     cand = old_a + gain
+    if cand >= 100.0 and not can_climax:
+        # 允许高潮，但把“快到顶”保留为临界，避免轻动作一轮直接跳顶。
+        cand = 99.0
 
     if can_climax and cand >= 100.0:
         new_cnt = cnt + 1
@@ -1115,6 +1120,12 @@ def build_prompt_hint(
             return ad(tpl)
         return ""
 
+    if event == PHASE_WARMING:
+        return ad(
+            "身体反应（刚起势）：身上开始发热，呼吸有点乱，注意力被拉到你身上；"
+            "按你原本的人设自然流露这份刚被点起来的感觉，不写旁白。"
+        )
+
     if event == PHASE_EDGE:
         if rematch_active:
             tpl = (
@@ -1181,10 +1192,17 @@ def build_prompt_hint(
             tpl = (
                 "身体反应（到达高潮）：在这一轮的刺激下，你已经彻底抵达高潮——"
                 "感官瞬间冲顶、浑身绷紧轻颤、呼吸断续、力气一下泄空发软；"
-                "请按你原本的人设自然演出这一刻的失控与余颤，顺着当前场景接下去，"
+                "请按你原本的人设自然演出这一刻的失控与余颤，明确写出身体的高潮反应"
+                "（绷紧、发颤、呼吸断掉、声音失控、发软），不要只写心理感受，"
                 "不要用旁白总结也不要跳出角色。"
             )
         return ad(tpl)
+
+    if event == PHASE_IDLE:
+        return ad(
+            "身体反应（场景中）：身上还软着，心思都在你这边；"
+            "按你原本的人设自然带着这份状态，不必刻意演，也不写旁白。"
+        )
 
     if event == PHASE_AFTERGLOW:
         if rematch_active:
@@ -1231,6 +1249,11 @@ def build_prompt_hint(
 def current_phase(cstate: Mapping[str, Any] | None) -> str:
     if not isinstance(cstate, Mapping):
         return PHASE_IDLE
+    # 本轮刚触发高潮：必须让调用方看到 PHASE_CLIMAX，否则 build_prompt_hint
+    # 里那一整段高潮表现永远不可达（旧版只按 arousal/afterglow 推，高潮后
+    # arousal 已被重置，于是直接掉回余韵）。
+    if bool(cstate.get("triggered_this_turn")):
+        return PHASE_CLIMAX
     if bool(cstate.get("fish_wants_more")) and _safe_int(cstate.get("climax_count"), 0) == 0:
         return PHASE_OWNER_FIRST
     ag = max(0, _safe_int(cstate.get("afterglow_turns"), 0))

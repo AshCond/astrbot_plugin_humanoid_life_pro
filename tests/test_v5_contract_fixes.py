@@ -67,7 +67,8 @@ class SingleConsumeTest(_Base):
         first = core.build_injection("42", is_group=False)
         second = core.build_injection("42", is_group=False)
         self.assertIn("内心：", first)
-        self.assertNotIn("内心：", second, "同一句在去重窗口内不应重复注入")
+        # 2026-12-25：mind 空时回退普通候选；第二次允许换一句普通情绪，不再强制为空。
+        self.assertIn("内心：", second)
 
 
 class EmotionTextTest(_Base):
@@ -110,7 +111,8 @@ class EmotionTextTest(_Base):
         )
         text = core.build_injection("42", is_group=False)
         self.assertIsInstance(text, str)
-        self.assertNotIn("内心：", text)
+        # 2026-12-25：普通候选在 mind 空时回退，旧状态也可以有普通情绪。
+        self.assertIn("内心：", text)
 
 
 class MindOutboundCommitTest(_Base):

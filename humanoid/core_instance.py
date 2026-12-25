@@ -8,7 +8,7 @@ import re
 import time
 from typing import Any, Mapping, Optional
 
-from .state import seed_cycle_day
+from .state import persona_seed_key, seed_cycle_day
 from .text_utils import has_stale_gap_mention, is_unusable_reply
 from . import psyche as _psyche
 from . import __version__
@@ -206,6 +206,11 @@ class HumanoidCoreInstance:
         persona_source=None,
     ):
         self.role_id = role_id
+        self.persona_id = (
+            str(role_id)[len("persona-id:"):]
+            if str(role_id).startswith("persona-id:")
+            else ""
+        )
         self.version = __version__
         self._state_store = state_store
         self._config_provider = config_provider
@@ -249,7 +254,11 @@ class HumanoidCoreInstance:
         if self._scope.get_self("current_cycle_day") is None:
             cfg = self.config
             self._scope.update_self(
-                current_cycle_day=seed_cycle_day(self.clock.today_str(), max(1, int(cfg.cycle_length))),
+                current_cycle_day=seed_cycle_day(
+                    self.clock.today_str(),
+                    max(1, int(cfg.cycle_length)),
+                    persona_seed_key(str(self.role_id or "")),
+                ),
                 last_cycle_update=self.clock.today_str(),
             )
 
@@ -1450,6 +1459,12 @@ class HumanoidCoreInstance:
     def _dispatch_async(
         self, user_id: str, text: str, is_group: bool = False, umo: str = ""
     ):
+        # 群聊：先记群级气氛（不建个人档案）；个人 mood 仍按 _mood_tracks 决定。
+        if is_group:
+            try:
+                self.mood.note_group_message(umo, text)
+            except Exception:
+                pass
         if self._mood_tracks(user_id, is_group):
             self._spawn_background(
                 self.mood.update_from_message_async(
@@ -1770,7 +1785,7 @@ class HumanoidCoreInstance:
             lib = _num(libido, _num(prof.get("libido"), 34.0))
             base_lib = _num(base_libido, _num(prof.get("base_libido"), lib))
             ar = 50.0 if arousal is None else _num(arousal, 50.0)
-            floor = _num(getattr(self.config, "ccb_self_model_floor", 0.30), 0.30)
+            floor = 0.0  # 运行时不再用 readiness 数值门槛否决；0 = 只保留明确撤回/显式拒绝
             model = store.model()
             return model.private_life.allows(
                 str(user_id or ""),
@@ -2494,44 +2509,54 @@ class HumanoidCoreInstance:
         if refused:
             state["ccb_refused_at"] = float(now)
             state["ccb_pout_until"] = max(float(state.get("ccb_pout_until", 0.0) or 0.0), float(now) + _ccb.CCB_POUT_SECONDS)
+        state["ccb_invite_pending"] = 0.0
+        state["ccb_invite_answered_at"] = float(now)
         _ccb.reset_scene(state)
         _ccb.clear_consent(state)
         state["ccb_aftercare_until"] = max(float(state.get("ccb_aftercare_until", 0.0) or 0.0), float(now) + _ccb.CCB_CONTINUE_TIMEOUT_SECONDS)
         self._scope.mark_dirty()
 
     def _ccb_consent_user_turn(self, user_id: str, text: str, now: float) -> None:
-        """Consume only the current user's consent response for a private CCB flow."""
+        """Consume only the current user's consent response for a private CCB flow.
+
+        2026-12-25：不再用五态握手拦门。只要用户明确亲近/同意/动作，就激活；
+        场景进行中，普通闲聊不再结束场景；只有明确硬拒绝才收场。
+        """
         try:
             state = self._scope.user_state(user_id)
             current = _ccb.consent_state(state)
-            if current == _ccb.CONSENT_CANDIDATE:
-                _ccb.clear_consent(state)
+            cue = (
+                _ccb.detect_consent(text)
+                or _ccb.detect_intimacy(text)
+                or _intimate.action_tier(text) > 0
+                or _ccb.detect_occurrence(text)
+            )
+            if _ccb.detect_refusal_hard(text):
+                self._ccb_finish_consent(user_id, state, now, refused=True)
+                return
+            if current in (
+                _ccb.CONSENT_NONE,
+                _ccb.CONSENT_CANDIDATE,
+                _ccb.CONSENT_PROPOSED,
+                _ccb.CONSENT_CONTINUE_PENDING,
+            ):
+                if not cue:
+                    return
+                state["ccb_consent_state"] = _ccb.CONSENT_ACTIVE
+                state["ccb_consent_at"] = float(now)
+                state["ccb_consent_active_at"] = float(now)
+                state["ccb_intimacy_at"] = float(now)
+                state["ccb_activity_at"] = float(now)
+                state["ccb_invite_pending"] = 0.0
+                state["ccb_invite_answered_at"] = float(now)
                 self._scope.mark_dirty()
                 return
-            if current in (_ccb.CONSENT_PROPOSED, _ccb.CONSENT_CONTINUE_PENDING):
-                timeout = _ccb.CCB_CONTINUE_TIMEOUT_SECONDS if current == _ccb.CONSENT_CONTINUE_PENDING else _ccb.CCB_CONSENT_TIMEOUT_SECONDS
-                if not _ccb._recent_stamp(state.get("ccb_consent_at"), now, timeout):
-                    self._ccb_finish_consent(user_id, state, now)
-                elif _ccb.detect_refusal_hard(text):
-                    self._ccb_finish_consent(user_id, state, now, refused=True)
-                elif _ccb.detect_consent(text):
-                    if _ccb.accept_consent(state, now):
-                        self._scope.mark_dirty()
-                else:
-                    self._ccb_finish_consent(user_id, state, now)
-                return
-            stage = float(state.get("ccb_stage", 0.0) or 0.0)
-            if stage > 0.0 and current != _ccb.CONSENT_ACTIVE:
-                self._ccb_finish_consent(user_id, state, now)
-                return
             if current == _ccb.CONSENT_ACTIVE:
-                if _ccb.detect_refusal_hard(text):
-                    self._ccb_finish_consent(user_id, state, now, refused=True)
-                elif _ccb.detect_intimacy(text) or _ccb.detect_consent(text):
-                    state["ccb_activity_at"] = float(now)
-                    self._scope.mark_dirty()
-                else:
-                    self._ccb_finish_consent(user_id, state, now)
+                # 场景中：任何一轮都算还在继续；亲密动作再刷新一次亲密时刻。
+                state["ccb_activity_at"] = float(now)
+                if cue:
+                    state["ccb_intimacy_at"] = float(now)
+                self._scope.mark_dirty()
         except Exception:
             return
 
@@ -2921,7 +2946,7 @@ class HumanoidCoreInstance:
         """人设安全闸的判定结果（缓存按人设正文，避免每轮重跑正则）。
 
         返回拒绝理由，空串表示允许。**从来没取到过人设**时放行——与
-        `looks_female` 的「判不出按女」同向：拿不到不等于有风险；真正兜底的是
+        拿不到不等于有风险；真正兜底的是
         总开关默认关闭。v2.28.13 起临时取不到会沿用上一次的正文（见
         `_ccb_persona_prompt`），只有"一次都没拿到过"才真的空着。
 
@@ -2942,6 +2967,66 @@ class HumanoidCoreInstance:
         reason = _ccb.safety_block(prompt)
         self._ccb_safety_cache = (prompt, reason)
         return reason
+
+    def ccb_invite(self, user_id: str, *, now: Optional[float] = None) -> dict:
+        """社交层发出性邀请前/后的 CCB 侧登记。
+
+        这是“她主动开口邀请”的入口：先看她自己愿不愿意（self_consent），
+        再把状态置为 PROPOSED，等对方明确接受/拒绝。不会把沉默当同意。
+        """
+        cfg = self.config
+        if not bool(getattr(cfg, "ccb", False)):
+            return {"ok": False, "status": "disabled", "reason": "ccb 关闭"}
+        if not _ccb.allowed_for(cfg, user_id):
+            return {"ok": False, "status": "denied", "reason": "不在开放名单"}
+        if self.ccb_safety():
+            return {"ok": False, "status": "safety", "reason": self.ccb_safety()}
+        moment = float(now) if now is not None else float(self.now_epoch())
+        try:
+            state = self._scope.user_state(user_id)
+            current = _ccb.consent_state(state)
+            if current == _ccb.CONSENT_ACTIVE and _ccb.scene_active(state, moment):
+                return {"ok": False, "status": "in_scene"}
+            prof = self._scope.peek_user(user_id, "mood", {}) or {}
+            aff = float(prof.get("affection", 0.0) or 0.0)
+            base_aff = float(prof.get("base_affection", aff) or aff)
+            lib = float(prof.get("libido", 0.0) or 0.0)
+            base_lib = float(prof.get("base_libido", lib) or lib)
+            arousal = 50.0
+            try:
+                arousal = float(self.soma.snapshot().get("arousal", 50.0) or 50.0)
+            except Exception:
+                arousal = 50.0
+            consent = self.self_consent(
+                user_id,
+                affection=aff,
+                base_affection=base_aff,
+                libido=lib,
+                base_libido=base_lib,
+                arousal=arousal,
+            )
+            if consent is not None and not bool(getattr(consent, "allowed", False)):
+                return {
+                    "ok": False,
+                    "status": "declined",
+                    "reason": str(getattr(consent, "reason", "") or "她这会儿不想"),
+                }
+            state["ccb_consent_state"] = _ccb.CONSENT_PROPOSED
+            state["ccb_consent_at"] = moment
+            state["ccb_candidate_at"] = moment
+            state["ccb_consent_score"] = 0.5
+            state["ccb_consent_stage"] = 1.0
+            state["ccb_consent_line"] = "她主动问了一句可不可以"
+            state["ccb_intimacy_at"] = moment
+            state["ccb_activity_at"] = moment
+            state["ccb_invite_at"] = moment
+            state["ccb_invite_pending"] = 1.0
+            state["ccb_invite_expired_at"] = 0.0
+            state["ccb_invite_answered_at"] = 0.0
+            self._scope.mark_dirty()
+            return {"ok": True, "status": "pending", "consent_state": float(_ccb.CONSENT_PROPOSED)}
+        except Exception as exc:
+            return {"ok": False, "status": "error", "reason": str(exc)}
 
     def ccb_settle(self, user_id: str, now: float) -> None:
         """收场结算：**欲望必须真的退下去**。
@@ -3342,13 +3427,10 @@ class HumanoidCoreInstance:
         return "\n".join([f"亲密 · {user_id}", *rows])
 
     def _ccb_gate_ok(self, user_id: str) -> bool:
-        """亲密层的总闸：开关 + 白名单 + 安全闸 + 情绪层可读。
+        """亲密层的总闸：开关 + 白名单 + 安全闸。
 
-        以前这条判断在两处各写了一遍（记账一处、场景一处），而且两处**都不一样**：
-        记账那处有白名单/安全闸/readable，场景那处只有 `cfg.ccb`。于是：
-        白名单外的用户、未成年/血缘人设、情绪层关掉的角色，都能照样触发
-        「场景内的姿势/位置感知与强制收场」——一边说"这里绝不可能发生"，
-        一边在推进场景状态。这里收成一个入口，两边共用。
+        2026-12-25：不再要求 mood.readable——ccb 是独立开关，情绪档案缺失
+        不该让场景整条失效。
         """
         cfg = self.config
         if not bool(getattr(cfg, "ccb", False)):
@@ -3357,17 +3439,7 @@ class HumanoidCoreInstance:
             return False
         if self.ccb_safety():
             return False
-        try:
-            return bool(
-                self.mood.readable(
-                    user_id,
-                    False,
-                    enabled=cfg.mood_enabled,
-                    in_group=cfg.mood_enabled_in_group,
-                )
-            )
-        except Exception:
-            return False
+        return True
 
     def _ccb_note_intimacy(self, user_id: str, text: str, now: float) -> None:
         """记一次"这句话有亲密意图"的时刻。
@@ -3481,15 +3553,10 @@ class HumanoidCoreInstance:
                 return
             if float(state.get("ccb_stage", 0.0) or 0.0) <= 0:
                 return
-            idle = _ccb.scene_gap_expired(
+            idle = _ccb.scene_idle_expired(
                 last_at=float(state.get("ccb_activity_at", 0.0) or 0.0) or float(state.get("ccb_last_at", 0.0) or 0.0), now=now
             )
-            drained = False
-            try:
-                drained = float(self.energy.energy) < _ccb.CCB_ENERGY_MIN
-            except (TypeError, ValueError, AttributeError):
-                drained = False
-            if idle or drained:
+            if idle:
                 _ccb.reset_scene(state)
                 _ccb.clear_consent(state)
                 state["ccb_aftercare_until"] = max(float(state.get("ccb_aftercare_until", 0.0) or 0.0), float(now) + _ccb.CCB_CONTINUE_TIMEOUT_SECONDS)

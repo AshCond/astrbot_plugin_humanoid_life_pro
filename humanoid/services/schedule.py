@@ -1506,9 +1506,9 @@ def segment_prompt(
     if pressure_crossed:
         rule_no += 1
         extra_rules += (
-            f"{rule_no}. 困意已经 80+/100：这一段优先睡一会儿/闭眼休息；\n"
-            "   除非人设里有非做不可的理由（值班、赶工），"
-            "否则别排做饭、工作、出门、社交这类要精神的事。\n"
+            f"{rule_no}. 困意已经 80+/100：可以先闭眼休息或小睡一会儿；\n"
+            "   也可以选择低刺激的夜间活动（写东西、听歌、值班、收拾、看片）——\n"
+            "   别排需要高度专注的工作/出门/社交，但不要因为过了零点就默认她必须睡。\n"
         )
     # 睡够了还睡：原来「中午」在模型眼里是默认的睡觉点，一天能睡出两三段。真正
     # 缺觉时上面那条（困意越线）已经说了；这里管的是另一头——今天已经睡够了、
@@ -1556,7 +1556,7 @@ def segment_prompt(
         + persona_traits_block(persona)
         + f"\n现在是 {now_text}（星期{weekday}）。请决定她【从现在开始的这一段】在做什么——"
         "只这一段：之后的事到了时候会再决定，现在不要排。\n" +
-        ("这一段写清楚她具体在做什么；睡觉只在夜里、困到不行或人设确实需要时排。\n\n" if free else "\n")
+        ("这一段写清楚她具体在做什么；睡觉由人设、困意和当天安排决定，夜里也可以醒着做她自己的事。\n\n" if free else "\n")
         + prev_line
         + "\n"
         + body_reference_block(body, now_text)
@@ -1653,8 +1653,8 @@ def segment_prompt(
         )
         + (
             # 选着写（v3.1.16）：候选清单里已经过筛，选编号比自己写更稳。
-            "   想用【可以选的事】里某一条，就写 \"pick\": 编号（再补 emotion / energy_rate "
-            "即可，location 与 minutes 不写就按那条来）。\n"
+            "   优先用【可以选的事】里某一条，就写 \"pick\": 编号（再补 emotion / energy_rate "
+            "即可，location 与 minutes 不写就按那条来）；都不合适再自己写。\n"
             if slate_section else ""
         )
         + f"4. minutes：这一段做多久。清醒时最短 {SEGMENT_AWAKE_MIN_MINUTES} 分钟——"

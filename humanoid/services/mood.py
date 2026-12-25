@@ -813,17 +813,92 @@ class MoodService:
         """此刻能不能读 TA 的情绪层。
 
         `mood_enabled_in_group=False` 挡的是**写**（情绪分析、记住 TA 说过什么），
-        不是**读**。原先读也被一并关掉，于是熟人进群手里只剩「这是个群」，
-        没有关系、没有内心、没有心情，模型只能按最保险的方式推开。
-
-        规则只有一条，所以只写在这一个地方——情绪层、关系层、行为层三处都调它。
-        抄三份的代价是改一处漏两处，漏的那处会静悄悄地给陌生人建档。
+        不是**读**。群聊有群级情绪（`group_mood`）时，即使没有个人档案也允许读，
+        这样陌生人在群里也能感到气氛，而不是只剩「这是个群」。
         """
         if not enabled:
             return False
         if not is_group or in_group:
             return True
-        return self.has_profile(user_id)
+        if self.has_profile(user_id):
+            return True
+        return bool(self._group_mood_all())
+
+    # ── 群级情绪（2026-12-25）────────────────────────────────────
+    # 群聊不再只跟“发送者个人 mood”：每个群/会话按 umo 存一份轻量气氛，
+    # 由 `note_group_message` 本地更新，不建个人档案、不写个人关系。
+    GROUP_MOOD_KEY = "group_mood"
+
+    def _group_mood_all(self) -> dict[str, Any]:
+        try:
+            data = self._scope.get_self(self.GROUP_MOOD_KEY, {})
+        except Exception:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def group_profile(self, umo: str) -> dict[str, Any]:
+        """读某个群的轻量情绪档案（无副作用）。"""
+        rec = self._group_mood_all().get(str(umo or ""))
+        return rec if isinstance(rec, dict) else {}
+
+    def note_group_message(self, umo: str, text: str) -> None:
+        """用本地规则轻推群气氛：valence/energy，不建个人档案。
+
+        这是群聊的最低成本兜底；LLM 批次若成功，`update_from_message_async`
+        会在 `_commit` 之后再叠加一次更细的 delta。
+        """
+        key = str(umo or "").strip()
+        if not key:
+            return
+        try:
+            delta = self._local_delta(text)
+        except Exception:
+            return
+        all_moods = self._group_mood_all()
+        rec = all_moods.get(key)
+        if not isinstance(rec, dict):
+            rec = {
+                "valence": 55.0,
+                "base_valence": 55.0,
+                "energy": 55.0,
+                "base_energy": 55.0,
+                "libido": 34.0,
+                "base_libido": 34.0,
+                "aggression": 28.0,
+                "base_aggression": 28.0,
+                "messages": 0,
+                "last_at": 0.0,
+            }
+        rec["valence"] = max(0.0, min(100.0, float(rec.get("valence", 55.0)) + float(delta.affection) * 1.5))
+        rec["energy"] = max(0.0, min(100.0, float(rec.get("energy", 55.0)) + float(delta.libido) * 0.8))
+        rec["libido"] = max(0.0, min(50.0, float(rec.get("libido", 34.0)) + float(delta.libido)))
+        rec["aggression"] = max(0.0, min(50.0, float(rec.get("aggression", 28.0)) + float(delta.aggression)))
+        rec["messages"] = int(rec.get("messages", 0) or 0) + 1
+        rec["last_at"] = float(self._time())
+        all_moods[key] = rec
+        try:
+            self._scope.set_self(self.GROUP_MOOD_KEY, all_moods)
+        except Exception:
+            pass
+
+    def group_mood_line(self, umo: str = "") -> str:
+        """群聊注入用的一句气氛，不报读数。"""
+        rec = self.group_profile(umo) if umo else {}
+        if not rec:
+            return ""
+        val = float(rec.get("valence", 55.0) or 55.0)
+        eng = float(rec.get("energy", 55.0) or 55.0)
+        if val >= 68.0:
+            mood = "群里这会儿挺热络"
+        elif val <= 42.0:
+            mood = "群里这会儿有点冷"
+        else:
+            mood = "群里这会儿气氛平常"
+        if eng >= 70.0:
+            mood += "，大家话比较多"
+        elif eng <= 38.0:
+            mood += "，大家都有些安静"
+        return mood
 
     def profile(self, user_id: str) -> dict[str, Any]:
         user_state = self._scope.user_state(user_id)
@@ -2653,11 +2728,11 @@ class MoodService:
         base = _num_or(record.get("base_affection"), aff)
         aggr = _num_or(record.get("aggression"), 28.0)
         base_aggr = _num_or(record.get("base_aggression"), aggr)
-        if aggr - base_aggr >= 7.0:
+        if aggr - base_aggr >= 12.0:
             return "她此刻心里还有点堵"
-        if aff - base >= 9.0:
+        if aff - base >= 14.0:
             return "她此刻对这个人的感觉挺好"
-        if base - aff >= 7.0:
+        if base - aff >= 12.0:
             return "她此刻有点提不起劲"
         return ""
 
@@ -2678,9 +2753,9 @@ class MoodService:
         base = _num_or(record.get("base_affection"), aff)
         aggr = _num_or(record.get("aggression"), 28.0)
         base_aggr = _num_or(record.get("base_aggression"), aggr)
-        if aggr - base_aggr >= 7.0 or base - aff >= 7.0:
+        if aggr - base_aggr >= 12.0 or base - aff >= 12.0:
             return "这会儿话不太多"
-        if aff - base >= 9.0:
+        if aff - base >= 14.0:
             return "这会儿话会多一点"
         return ""
 
@@ -3086,7 +3161,7 @@ class MoodService:
             # 她会在正常聊天里自己把欲望扣下去，于是永远起不来。
             "libido 只看有没有亲近的信号：对方想挨着、想念、暧昧、调情这类，"
             "给正数（最多 +5，越明确越接近满）；没有这类信号就给 0。"
-            "除非对方明显冷淡、推开或者在拒绝，否则不给负数。\n"
+            "如果对方明显冷淡、推开或在拒绝，可以给负数；普通聊天不要凭空调低。\n"
             + (
                 "尤其要看语气怎么变的：铺垫、反转、先热后冷、说完又推翻——"
                 "只看最后一句会判反，这正是原来只看一条时的毛病。\n"

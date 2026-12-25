@@ -275,7 +275,7 @@ class NonFiniteCoolUntilDoesNotFreezeHerMood(unittest.TestCase):
         layer = self._layer({"affection": 46.0, "cool_until": 1_000_600.0, "cool_reason": "上次"})
         got = layer._cooling_line("42")
         self.assertIsNotNone(got)
-        self.assertEqual(got[0], 0.95)
+        self.assertEqual(got[0], 0.8)
         self.assertIn("上次", got[1])
 
     def test_num_rejects_non_finite_and_keeps_numbers(self):

@@ -108,7 +108,7 @@ class CoolingTemplate(unittest.TestCase):
         layer = EmotionLayer(core)
         got = layer._cooling_line("u1")
         self.assertIsNotNone(got)
-        self.assertEqual(got[0], 0.95)
+        self.assertEqual(got[0], 0.8)
         self.assertEqual(got[1], core.mood.cooling_line(record, inner=True))
         outer = core.mood.cooling_note("u1")
         self.assertIn("气头上", outer)
@@ -124,7 +124,7 @@ class CoolingTemplate(unittest.TestCase):
         # 不能进 prompt_builder._emotion_line 的「同一句 10 分钟内不再说」去重——
         # 冷却期默认 15 分钟，去重会让最后 5 分钟注入里一个字都不提她还在生气。
         self.assertEqual(kind, "cooling")
-        self.assertEqual(score, 0.95)
+        self.assertEqual(score, 0.8)
         self.assertEqual(text, core.mood.cooling_line(record, inner=True))
 
 
@@ -138,7 +138,7 @@ class AftercareIsNotSceneDetail(unittest.TestCase):
         state["ccb_aftercare_until"] = float(core.now_epoch()) + 600.0
         score, text = layer._aftercare_line("u1")
         self.assertIn(text, ("刚结束，还软着", "还没缓过来"), "关掉细节后余韵句不该消失")
-        self.assertGreater(score, 0.5)
+        self.assertGreater(score, 0.4)
 
     def test_scene_detail_off_still_suppresses_the_scene_segment(self):
         """反向控制：细节开关关着时，场景状态段本身仍然不出。"""

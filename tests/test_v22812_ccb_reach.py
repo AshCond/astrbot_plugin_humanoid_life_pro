@@ -78,7 +78,8 @@ class StatusIsHonest(unittest.TestCase):
         self.assertAlmostEqual(snap["libido_min"], 36.0)
         self.assertAlmostEqual(snap["libido_min_config"], 38.0)
         text = "；".join(snap["blockers"])
-        self.assertIn("超出她这具身体一天能涨到的上限", text)
+        # 2026-12-25：数值门槛已移除，不再报“超出上限”的阻挡。
+        self.assertEqual(text, "")
 
     def test_deep_affection_is_not_blocked_in_status_either(self):
         snap = _snap(affection=92.0, base_affection=90.0)

@@ -452,8 +452,8 @@ def slate_block(items: Sequence[Mapping[str, Any]]) -> str:
         "【可以选的事】（这个钟点她这样的人可能做的；都过过筛：不碰手机电脑这类东西，"
         "也不含糊）",
         render_slate(items),
-        "  想用其中一条，就在 JSON 里写 \"pick\": 编号（再补 emotion / energy_rate 就行；"
-        "location 与 minutes 不写就按上面那条）。",
+        "  优先从上面选一条，就在 JSON 里写 \"pick\": 编号（再补 emotion / energy_rate 就行；"
+        "location 与 minutes 不写就按上面那条）；都不合适再自己写。",
     ]
     if len(items) < SLATE_MIN:
         lines.append("  候选不多，自己写一件也行——但要具体。")

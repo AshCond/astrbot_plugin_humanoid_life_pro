@@ -628,6 +628,24 @@ class CoreFacade:
             "想主动" if initiative_score >= 0.65
             else ("一般" if initiative_score >= 0.35 else "不想")
         )
+        # 她此刻是否愿意发出邀请：社交层在生成/发送前先看这一票，避免
+        # “发了又拒绝”。没有 self-model 时按可发处理（兼容旧 Core）。
+        invite_ready = True
+        invite_reason = ""
+        try:
+            consent = core.self_consent(
+                uid,
+                affection=aff,
+                base_affection=base_aff,
+                libido=lib,
+                base_libido=base_lib,
+                arousal=arousal,
+            )
+            if consent is not None:
+                invite_ready = bool(getattr(consent, "allowed", False))
+                invite_reason = str(getattr(consent, "reason", "") or "")
+        except Exception:
+            pass
         if done <= 0 and last_at <= 0 and stage <= 0:
             # 一条记录都没有：不是「拿不到」，是「确实还没有」。给调用方一个能
             # 判断的确定答案，而不是让它去区分空 dict 的两种含义。
@@ -639,7 +657,9 @@ class CoreFacade:
             return {"status": "ok", "known": has_record, "stage": 0, "satisfy": 0.0,
                     "done_count": 0.0, "last_at": 0.0, "want_line": "",
                     "initiative": round(initiative_score, 2),
-                    "initiative_label": initiative_label, **fields,
+                    "initiative_label": initiative_label,
+                    "invite_ready": invite_ready,
+                    "invite_reason": invite_reason, **fields,
                     "libido": fields["libido"] if has_record else None,
                     "base_libido": fields["base_libido"] if has_record else None}
         return {
@@ -654,8 +674,30 @@ class CoreFacade:
             ),
             "initiative": round(initiative_score, 2),
             "initiative_label": initiative_label,
+            "invite_ready": invite_ready,
+            "invite_reason": invite_reason,
             **fields,
         }
+
+    def invite_intimacy(
+        self, role_id: str, user_id: str, now: Optional[float] = None
+    ) -> Dict[str, Any]:
+        """社交层主动发出性邀请后的登记：把 CCB 置为“等待对方回应”的 PROPOSED。
+
+        只写这一个用户的 ccb 状态；不发送消息、不替对方同意。她自己的
+        意愿先由 `core.ccb_invite()` 检查，不愿意时返回 declined。
+        """
+        core = self._core(role_id)
+        if core is None:
+            return {"ok": False, "status": "no_core"}
+        uid = _s(user_id)
+        if not uid:
+            return {"ok": False, "status": "no_user"}
+        try:
+            return core.ccb_invite(uid, now=now)
+        except Exception as exc:
+            self._debug(f"invite_intimacy 失败: {exc}")
+            return {"ok": False, "status": "error", "reason": str(exc)}
 
     def _status_fields(self, snap: Dict[str, Any]) -> Dict[str, Any]:
         """从 `core.intimacy_status()` 的快照里摘出「她这会儿在不在状态」那一组字段。

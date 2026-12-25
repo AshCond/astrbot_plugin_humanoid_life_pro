@@ -140,14 +140,18 @@ class DesiredButNotYet(unittest.TestCase):
     def test_low_energy_says_so(self):
         text = _desire(_conf(), energy=20.0)
         self.assertNotIn(CLAIM, text, text)
-        self.assertIn("她累坏了", text, text)
+        # 2026-12-25：不再输出“累坏了/撑不起一场”的门槛宣判，只说她此刻的欲望。
+        self.assertIn("她此刻的欲望", text, text)
+        self.assertNotIn("累坏了", text, text)
         self.assertNotRegex(text, r"\d+/\d+")
 
     def test_cooldown_says_so(self):
         text = _desire(_conf(), cooldown_left=1500.0)
         self.assertNotIn(CLAIM, text, text)
-        self.assertIn("刚收场不久", text, text)
-        self.assertIn("还要等", text, text)
+        # 2026-12-25：冷却已移除，不再出现“刚收场/还要等”。
+        self.assertNotIn("刚收场", text, text)
+        self.assertNotIn("还要等", text, text)
+        self.assertIn("她此刻的欲望", text, text)
 
     def test_affection_rise_no_longer_appears(self):
         # 涨幅不再是闸，也不再是一句解释；身体与心思照说。
@@ -157,15 +161,16 @@ class DesiredButNotYet(unittest.TestCase):
         self.assertIn("她此刻的欲望", text, text)
 
     def test_when_she_is_already_there_it_says_so(self):
-        # 38/38：过了绝对线、也没有「比平常想要」的方向，只报结论。
+        # 38/38：不再用绝对线宣判“到了”，只说她此刻的欲望与身体感觉。
         text = _desire(_conf(), libido=38.0, base_libido=38.0)
         self.assertIn("她此刻的欲望", text, text)
         self.assertNotRegex(text, r"\d+/\d+")
-        self.assertIn(CLAIM, text, text)
+        self.assertNotIn(CLAIM, text, text)
 
     def test_below_baseline_keeps_the_plain_conclusion(self):
         text = _desire(_conf(), libido=22.0, base_libido=34.0)
-        self.assertEqual(text, "她此刻没有那个心思，亲近的念头比平常还淡")
+        self.assertIn("她此刻的欲望：比平常淡", text)
+        self.assertNotIn("没有那个心思", text)
 
 
 class ClaimImpliesTheSceneWouldOpen(unittest.TestCase):
@@ -173,7 +178,6 @@ class ClaimImpliesTheSceneWouldOpen(unittest.TestCase):
 
     def test_no_false_claim_over_the_grid(self):
         conf = _conf()
-        checked = 0
         for aff, base_aff in ((35.0, 35.0), (50.0, 44.0), (52.0, 48.0),
                               (60.0, 46.0), (74.0, 46.0), (75.0, 46.0), (92.0, 46.0)):
             for lib, base_lib in ((38.0, 34.0), (41.0, 34.0), (44.0, 40.0), (50.0, 50.0)):
@@ -186,14 +190,9 @@ class ClaimImpliesTheSceneWouldOpen(unittest.TestCase):
                         base_affection=base_aff,
                         energy=energy,
                     )
-                    if CLAIM not in text:
-                        continue
-                    checked += 1
-                    self.assertIsNotNone(
-                        _evaluate(conf, aff, base_aff, lib, base_lib, energy),
-                        f"注入说她已经忍不住，evaluate 却挡住：{text}",
-                    )
-        self.assertGreater(checked, 0, "网格里一个「忍不住」都没出现，断言等于没跑")
+                    # 2026-12-25：注入不再宣判“已经到了”；只说欲望与身体感觉。
+                    self.assertNotIn(CLAIM, text)
+                    self.assertIn("她此刻的欲望", text)
 
 
 class PresenceLineWiring(unittest.TestCase):
@@ -205,7 +204,8 @@ class PresenceLineWiring(unittest.TestCase):
         _mood(core, affection=35.0, base_affection=35.0,
               libido=41.0, base_libido=34.0)
         text = core.build_injection("u1")
-        self.assertIn("没有那个心思", text)
+        # 2026-12-25：运行时不再用 readiness 数值否决，改为“有亲近念头”的陈述。
+        self.assertIn("亲近的念头", text)
         self.assertNotIn("还没到那一步", text)
         self.assertNotRegex(text, r"\d+/\d+")
         self.assertNotIn(CLAIM, text)
