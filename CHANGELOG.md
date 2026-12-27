@@ -1,5 +1,15 @@
 # 更新日志
 
+## v5.4.0 — 亲密连续性约束与物种身体部位适配（2026-12-27）
+
+- **用户可观察**：亲密场景进行中或余韵期，上下文里多一小段通用约束：保持原有人设口吻、有自己的下一步、不替对方写反应、场景没结束不总结谢幕、余韵后还是同一个人。物种身体部位按识别结果适配体感：人鱼/鲛人/海妖不写腿，半人马有手，四蹄/爪/鳞甲不写手，没有手臂的物种不写「抱紧」。
+- **改动**：新增 `humanoid/services/intimate/continuity.py`；`HumanoidConfig` 与 `_conf_schema.json` 新增 `intimate_persona_guard`（默认开）；`core_instance.intimate_continuity_block()` 负责闸门与状态判断，`injection_orchestrator.build_injection()` 把它作为独立块注入；`species.py` 新增 `resolve()` 与 `body_parts()`；`body_sense.py` 的 `Sense` 新增 `parts` 字段，`collect()` 只读识别物种、不写状态，`_angle/_stamina/_attachment` 按部位选词。
+- **原因**：亲密场景里模型容易切到通用模板、每轮重置状态或抢着总结谢幕；旧体感词表固定按人形写，非人角色会出现身上没有的部位。
+- **理由**：规则只写通用约束、不定义角色内容，角色仍由人设决定；独立开关、只在场景/余韵期生效；物种识别只读，不在体感读路径上写 `self_state`。
+- **边界**：不改人设、不改记忆边界、不搬 96 张姿势卡；群里不注入；未成年/血缘安全闸与名单闸照旧；`intimate_persona_guard` 关掉后注入与旧版一致。
+- **版本**：5.3.1 → 5.4.0；schema 201 → 202 项。
+- **测试**：完整 `pytest tests -q -p no:randomly` —— **RAN 3980 / PASS 3979 / FAIL 0 / ERR 0 / skipped 1（6307 subtests passed，80.54 秒）**；新增 `tests/test_v540_persona_continuity_and_species.py` 22 条。
+
 ## v5.3.1 — 角色状态与人格差异修复（2026-12-26）
 
 - **用户可观察**：性别不再决定相关功能是否生效；用户侧的强迫/明确拒绝不再压掉她自己的意愿判断，但仍作为“这一轮不能继续”的停止信号。人格角色的周期日与身体初值按 persona id 错开，不再让同设备多个人格共用一条曲线。相关状态数值会进入她的情绪与体感描述，阶段推进更顺畅，触发轮能拿到对应阶段的文案。门面新增跨插件状态登记接口，供社交层在发出主动消息后登记等待状态。

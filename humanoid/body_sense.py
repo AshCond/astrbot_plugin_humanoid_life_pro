@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from typing import Any, List, Optional
 
 from . import ccb as _ccb
+from . import species as _species
 from . import state_snapshot as _snapshot
 
 # 上一轮快照落在用户档案里的键。**不复用 ccb 的状态键**：那些是状态机的输入，
@@ -61,6 +62,13 @@ _POSE_FEELINGS = {
     1: "被压着，腰有点悬",
     2: "坐着，膝盖有点发软，重心不太稳",
     3: "躺着，腰底下垫着，使不上劲",
+}
+
+#: 没有腿的物种（人鱼 / 鲛人 / 海妖）专用的姿势体感：不写腿和膝盖。
+#: 其余姿势的旧句本来就不含腿，直接沿用 `_POSE_FEELINGS`。
+_NO_LEG_POSE_FEELINGS = {
+    0: "背后贴着，身子有点发软",
+    2: "坐着，重心不太稳",
 }
 
 # 探入位置（`ccb.SITE_NAMES`：0 前面 / 1 后面）。只给一句胀感差异，不写入口。
@@ -182,6 +190,8 @@ class Sense:
     activity_at: float
     aftercare_until: float
     climax_count: int = 0
+    #: 实际存在的部位（species.body_parts）。默认按人形，旧构造方式不受影响。
+    parts: frozenset = _species.HUMAN_PARTS
 
 
 def collect(core: Any, user_id: str, now: Optional[float] = None) -> Optional[Sense]:
@@ -265,6 +275,27 @@ def collect(core: Any, user_id: str, now: Optional[float] = None) -> Optional[Se
     except Exception:
         climax_count = 0
 
+    # 物种部位（v5.4.0）：只读，不建档、不落盘；拿不到就按人形默认。
+    # 不调 core.species_profile()——它会把识别结果写进 self_state，读路径不能写盘。
+    parts = _species.HUMAN_PARTS
+    try:
+        stored = scope.get_self("species")
+        if isinstance(stored, dict) and str(stored.get("label") or "").strip():
+            parts = _species.body_parts(stored)
+        else:
+            prompt_getter = getattr(core, "ccb_persona_text", None)
+            prompt = str(prompt_getter() or "") if callable(prompt_getter) else ""
+            cfg = getattr(core, "config", None)
+            override = str(getattr(cfg, "ccb_species", "") or "")
+            body_override = str(getattr(cfg, "ccb_body", "") or "").strip()
+            parts = _species.body_parts(
+                _species.resolve(
+                    prompt, override=override, body_override=body_override
+                )
+            )
+    except Exception:
+        parts = _species.HUMAN_PARTS
+
     return Sense(
         now=moment,
         phase=phase,
@@ -280,6 +311,7 @@ def collect(core: Any, user_id: str, now: Optional[float] = None) -> Optional[Se
         activity_at=activity_at,
         aftercare_until=aftercare_until,
         climax_count=climax_count,
+        parts=parts,
     )
 
 
@@ -315,7 +347,12 @@ def _fullness(sense: Sense) -> str:
 def _angle(sense: Sense) -> str:
     """角度与位置：姿势决定身体怎么受力，位置决定胀在哪儿。"""
     bits: List[str] = []
-    phrase = _POSE_FEELINGS.get(sense.pose, "")
+    if "legs" in sense.parts:
+        phrase = _POSE_FEELINGS.get(sense.pose, "")
+    else:
+        phrase = _NO_LEG_POSE_FEELINGS.get(
+            sense.pose, _POSE_FEELINGS.get(sense.pose, "")
+        )
     if phrase:
         bits.append(phrase)
     phrase = _SITE_FEELINGS.get(sense.site, "")
@@ -356,7 +393,9 @@ def _sensitive(sense: Sense) -> str:
 def _stamina(sense: Sense) -> str:
     """肌肉与疲惫：体力见底时腿撑不住，这一条比读数有用。"""
     if sense.energy < 25:
-        return "腿在抖，有点撑不住"
+        if "legs" in sense.parts:
+            return "腿在抖，有点撑不住"
+        return "身子有点撑不住"
     if sense.energy < 45:
         return "腰背有点酸，力气在往下掉"
     return ""
@@ -374,6 +413,8 @@ def _shame(sense: Sense) -> str:
 def _attachment(sense: Sense) -> str:
     """依恋：关系够深时，场景里想要的是贴着而不是「做完」。"""
     if sense.rel_stage >= 2 and sense.phase >= 3:
+        if "arms" not in sense.parts:
+            return "想贴得更近一点，不想松开"
         return "想被抱紧一点，不想松开"
     return ""
 

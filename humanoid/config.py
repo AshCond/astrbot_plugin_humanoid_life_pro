@@ -453,6 +453,11 @@ class HumanoidConfig:
     # 是否允许选 instant 档。关掉时配置填了 instant 也按 normal 走：
     # 那一档的体验强度与其它三档不在同一量级，值得一个单独的确认动作。
     intimate_pace_instant: bool = False
+    # 亲密场景 / 余韵期的人格连续性约束（v5.4.0）。
+    # 只在 ccb 场景进行中或余韵窗内注入一小段通用规则：保持原有人设口吻、
+    # 有自己的下一步、不替对方写反应、场景没结束不总结谢幕。不定义角色内容，
+    # 角色仍由人设决定；默认开，关掉则与旧版注入完全一致。
+    intimate_persona_guard: bool = True
     # ── 认主（源自 astrbot_plugin_master_aware v4.6.0，MIT, © 2026 大肥鱼）──
     #
     # 模型看不到发送者 QQ，人设里写「主人是 xxx」只让它知道存在一个主人，
@@ -853,6 +858,7 @@ class HumanoidConfig:
             intimate_traits_enabled=b("intimate_traits_enabled"),
             intimate_traits_spec=s_opt("intimate_traits_spec"),
             intimate_pace_instant=b("intimate_pace_instant"),
+            intimate_persona_guard=b("intimate_persona_guard"),
             # ── 认主 ──
             master_enabled=b("master_enabled"),
             master_qq=_as_str_tuple(pick("master_qq")),

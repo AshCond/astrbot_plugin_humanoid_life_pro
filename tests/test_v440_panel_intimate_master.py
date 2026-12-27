@@ -37,6 +37,7 @@ class IntimateCard(unittest.TestCase):
                 "intimate_enabled",
                 "intimate_pace",
                 "intimate_pace_instant",
+                "intimate_persona_guard",
                 "intimate_traits_enabled",
                 "intimate_traits_spec",
             ]),

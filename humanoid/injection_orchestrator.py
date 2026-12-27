@@ -93,7 +93,22 @@ def build_injection(
     except Exception as exc:
         _log_inject_failure("style", exc, turn_id)
         style_block = ""
-    parts = [p for p in (rel_block, mind_block, jargon_block, style_block, result) if p]
+    # 亲密场景 / 余韵期的通用连续性约束（v5.4.0）：独立成块，不混进事实块，
+    # 也不写进 system_prompt。只在 ccb 场景进行中或余韵窗内、开关打开时出现。
+    try:
+        continuity_block = core.intimate_continuity_block(
+            user_id, is_group=is_group
+        )
+    except Exception as exc:
+        _log_inject_failure("continuity", exc, turn_id)
+        continuity_block = ""
+    parts = [
+        p
+        for p in (
+            rel_block, mind_block, jargon_block, style_block, continuity_block, result
+        )
+        if p
+    ]
     return "\n".join(parts)
 
 

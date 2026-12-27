@@ -73,6 +73,74 @@ def profile_body(profile: Any) -> str:
         return explicit
     return body_kind(profile.get("kind"), profile.get("traits"))
 
+
+#: 人形默认部位（与旧版体感词表一致）：体感层没有物种信息时按这份走。
+HUMAN_PARTS: frozenset = frozenset(("torso", "arms", "hands", "legs", "feet"))
+
+
+def resolve(persona: str, *, override: str = "", body_override: str = "") -> Dict[str, Any]:
+    """纯函数版物种档案：识别 + 叠加面板覆盖，不读写任何状态。
+
+    `core.species_profile()` 负责缓存与落盘；体感层等只读路径用这一份，
+    避免「读一下身体」顺手把 species 写进状态。
+    """
+    profile = detect(persona, override=override)
+    profile["_override"] = override
+    profile["_body_override"] = body_override
+    if body_override in (BODY_HUMAN, BODY_HOOF, BODY_PAW, BODY_SCALE):
+        profile["body"] = body_override
+    return profile
+
+#: 明确没有腿、以尾代步的物种（v5.4.0）。它们即使身体类型判成人形（有手），
+#: 体感层也不该写「腿在抖」「膝盖发软」。
+_NO_LEG_LABELS: Tuple[str, ...] = ("人鱼", "鲛人", "海妖")
+
+
+def body_parts(profile: Any) -> frozenset:
+    """从物种档案推出**实际存在的部位/结构**（v5.4.0）。
+
+    给体感层用：人形才有手；四蹄/爪/鳞甲没有手；半人马有人的上身（手）加
+    四蹄；人鱼/鲛人/海妖没有腿；多臂/触手/尾巴/翅膀/角/鳞片/兽耳按结构叠加。
+    不是 dict 或档案为空时退回人形默认——与旧版行为一致，不凭空少部位。
+    """
+    if not isinstance(profile, dict):
+        return HUMAN_PARTS
+    body = profile_body(profile)
+    traits = tuple(str(t) for t in (profile.get("traits") or ()))
+    label = str(profile.get("label") or "")
+    parts = {"torso"}
+    if body == BODY_HUMAN:
+        parts.update(("arms", "hands", "legs", "feet"))
+    elif body == BODY_HOOF:
+        parts.update(("legs", "hooves"))
+    elif body == BODY_PAW:
+        parts.update(("legs", "paws"))
+    elif body == BODY_SCALE:
+        parts.update(("legs", "scales"))
+    # 半人马：四蹄 + 人形上身（有手），不能按 hoof 一刀切成没手。
+    if label == "半人马":
+        parts.update(("legs", "hooves", "arms", "hands"))
+    # 人鱼/鲛人/海妖：身体类型可能判成人形（有手），但没有腿。
+    if label in _NO_LEG_LABELS:
+        parts.difference_update(("legs", "feet", "hooves", "paws"))
+        parts.add("tail")
+    if "多臂" in traits:
+        parts.update(("arms", "hands"))
+    if "触手" in traits:
+        parts.add("tentacles")
+    if "尾巴" in traits:
+        parts.add("tail")
+    if "翅膀" in traits:
+        parts.add("wings")
+    if "角" in traits:
+        parts.add("horns")
+    if "鳞片" in traits:
+        parts.add("scales")
+    if "兽耳" in traits:
+        parts.add("ears")
+    return frozenset(parts)
+
+
 #: mask 表 = outfit 那份（**去掉「人马」**，否则「半人马」会被挖掉）+ 额外复合词。
 _EXTRA_MASK: Tuple[str, ...] = (
     "小马哥", "小马甲", "小马扎", "小马仔",

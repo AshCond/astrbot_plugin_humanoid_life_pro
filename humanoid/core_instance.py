@@ -1855,6 +1855,43 @@ class HumanoidCoreInstance:
             self._log.debug(f"{LOG_PREFIX} 固定上下文段拼装失败，本轮跳过: {exc}")
             return ""
 
+    def intimate_continuity_block(self, user_id: str, *, is_group: bool = False) -> str:
+        """亲密场景 / 余韵期的一段通用连续性约束（v5.4.0）。
+
+        不是状态事实，也不定义角色内容：只在 ccb 开着、人设过安全闸、
+        对方在准入名单、同意状态为 ACTIVE 或还在余韵窗内时输出；群里不输出。
+        任何一步异常都返回空串——少一段规则远好过整轮注入消失。
+        """
+        try:
+            cfg = self.config
+            if not bool(getattr(cfg, "intimate_persona_guard", True)):
+                return ""
+            if is_group:
+                return ""
+            if not bool(getattr(cfg, "ccb", False)):
+                return ""
+            if _ccb.safety_block(self.ccb_persona_text()):
+                return ""
+            if not _ccb.allowed_for(cfg, user_id):
+                return ""
+            scope = getattr(self, "_scope", None)
+            if scope is None:
+                return ""
+            consent = float(scope.peek_user(user_id, "ccb_consent_state", 0.0) or 0.0)
+            aftercare_until = float(
+                scope.peek_user(user_id, "ccb_aftercare_until", 0.0) or 0.0
+            )
+            active = consent == _ccb.CONSENT_ACTIVE
+            aftercare = aftercare_until > self.now_epoch()
+            if not (active or aftercare):
+                return ""
+            from .services.intimate import continuity
+
+            return continuity.build_block(active=active, aftercare=aftercare)
+        except Exception as exc:
+            self._log.debug(f"{LOG_PREFIX} 亲密连续性约束生成失败，本轮跳过: {exc}")
+            return ""
+
     def self_panel(self) -> str:
         """`/拟人 自我`：她对自己的认知（稳定 / 候选 / 矛盾）+ 私生活那一层。"""
         store = getattr(self, "self_store", None)
@@ -2879,15 +2916,14 @@ class HumanoidCoreInstance:
         if isinstance(cached, tuple) and len(cached) == 2 and cached[0] == key:
             return cached[1]
         try:
-            profile = species.detect(prompt, override=override)
+            profile = species.resolve(
+                prompt, override=override, body_override=body_override
+            )
         except Exception:
             profile = {"kind": "human", "label": "", "traits": [],
                        "confidence": 0.0, "terms": [], "source": ""}
-        profile["_override"] = override
-        profile["_body_override"] = body_override
-        if body_override:
-            # 手填优先：识别层给的 body 只在没有覆盖时才有意义。
-            profile["body"] = body_override
+            profile["_override"] = override
+            profile["_body_override"] = body_override
         # 只在「真的认出来了」或「用户手填了」时才固化；人设还没加载时不写死成人类。
         try:
             if scope is not None and (

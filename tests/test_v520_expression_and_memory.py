@@ -267,14 +267,14 @@ class ExpressionWiringTest(unittest.TestCase):
 
     def test_metadata_and_schema_cleaned(self):
         meta = (ROOT / "metadata.yaml").read_text(encoding="utf-8")
-        self.assertIn("version: 5.3.1", meta)
+        self.assertIn("version: 5.4.0", meta)
         tags = re.search(r"tags:\n((?:  - .*\n)+)", meta)
         self.assertIsNotNone(tags)
         self.assertNotIn("长期记忆", tags.group(1))
         self.assertIn("表达", meta)
         schema = json.loads((ROOT / "_conf_schema.json").read_text(encoding="utf-8"))
         self.assertNotIn("master_memory_enable", schema)
-        self.assertEqual(len(schema), 201)
+        self.assertEqual(len(schema), 202)
 
 
 class JargonLogLevelTest(unittest.TestCase):

@@ -2096,6 +2096,16 @@
     },
     "collapsed": true
   },
+  "intimate_persona_guard": {
+    "description": "亲密场景中的人格连续性",
+    "hint": "场景进行中 / 余韵期额外注入一小段通用约束：保持原有人设口吻、有自己的下一步、不替对方写反应、场景没结束不总结谢幕。不定义任何角色内容，角色仍由人设决定；默认开启，关掉则与旧版注入完全一致。",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "ccb": true
+    },
+    "collapsed": true
+  },
   "intimate_pace": {
     "description": "场内节奏",
     "hint": "slow 慢热 / normal 适中 / fast 偏快。选 instant 需同时打开下面的「允许一触即潮档」，否则按 normal 走。",
