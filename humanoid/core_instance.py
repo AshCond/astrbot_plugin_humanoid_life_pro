@@ -1776,6 +1776,13 @@ class HumanoidCoreInstance:
         try:
             if not bool(getattr(self.config, "ccb_use_self_model", True)):
                 return None
+            # 已进入场景的同意不因这一刻的 readiness 重新被否决；新请求才按意愿拒绝。
+            try:
+                _state = self._scope.user_state(user_id)
+                if _ccb.consent_state(_state) == _ccb.CONSENT_ACTIVE:
+                    return _self_model.Consent(True, 3, "", 1.0, "neutral", 0.0, 3, False)
+            except Exception:
+                pass
             prof = {}
             try:
                 prof = self.scope.peek_user(user_id, "mood", {}) or {}
@@ -1785,7 +1792,16 @@ class HumanoidCoreInstance:
             lib = _num(libido, _num(prof.get("libido"), 34.0))
             base_lib = _num(base_libido, _num(prof.get("base_libido"), lib))
             ar = 50.0 if arousal is None else _num(arousal, 50.0)
-            floor = 0.0  # 运行时不再用 readiness 数值门槛否决；0 = 只保留明确撤回/显式拒绝
+            # 2026-12-28：恢复配置里的意愿下限。之前这里写死 0.0，等于「随时可用」，
+            # 好感/欲望/独处/余韵全部不拦，用户看到的是「谁要求交配都接受、没有情绪」。
+            # 配置 0.0 仍保留「已经深入的人随时可用」，但不再对所有人放开；
+            # 对还没到深入档的人，按 0.30 的意愿下限走（她的情绪/独处/余韵会拦）。
+            floor = _num(
+                getattr(self.config, "ccb_self_model_floor", 0.30), 0.30
+            )
+            floor = max(0.0, min(1.0, floor))
+            if floor <= 0.0 and aff < 75.0:
+                floor = 0.30
             model = store.model()
             return model.private_life.allows(
                 str(user_id or ""),

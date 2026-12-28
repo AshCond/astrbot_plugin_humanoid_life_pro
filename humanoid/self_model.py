@@ -39,6 +39,11 @@ LOG_PREFIX_SELF = "[self_model]"
 
 SELF_KEY = "self_model"
 
+# 好感低到这条线以下时，她对这个人还没有亲近底子：没有显式许可就不接受亲密要求。
+# 这不是旧版「好感 40 才能开始」的关系门槛——只拦明显没好感的人（比如掉到 5 的），
+# 好感 30 但身体正热的人仍按 readiness 走（既有行为保留）。
+LOW_AFFECTION_CUTOFF = 20.0
+
 # 注入抬头。出站「照抄闸」按抬头放行背景块，缺抬头会被当成念稿删掉。
 SELF_MARK = "〔她自己的底子〕"
 GOAL_MARK = "〔她最近想干的事〕"
@@ -515,8 +520,14 @@ class PrivateLife:
                            orientation, recovery, 0, False)
         # 2026-12-25：readiness/余韵/独处不再作为硬拒。用户要求「随时可用」，
         # 这些只保留为语气强度（ready 仍回传，供注入层描述她有多想要）。
+        # 2026-12-28：好感掉到 5 的人仍被接受，用户明确要求恢复情绪/拒绝——
+        # 对明显没有亲近底子的人（< LOW_AFFECTION_CUTOFF）且没有显式许可，直接拒绝；
+        # 好感正常的人仍按 readiness/orientation/recovery 走。
         ready = self.readiness(libido=libido, base_libido=base_libido,
                                arousal=arousal, affection=affection, now=now)
+        if not explicit and float(affection) < LOW_AFFECTION_CUTOFF:
+            return Consent(False, 0, "她跟这个人还没亲近起来，不想被这样碰",
+                           ready, orientation, recovery, 0, False)
         ceiling = level if explicit else max(1, self.basis_level(affection))
         # 2026-12-25：core 在运行时传 floor=0，表示「不拿数值门槛否决」；
         # 直接调用且传了正 floor 的旧路径仍保持原来的门槛，便于兼容旧调用。

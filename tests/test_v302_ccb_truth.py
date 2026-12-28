@@ -204,8 +204,8 @@ class PresenceLineWiring(unittest.TestCase):
         _mood(core, affection=35.0, base_affection=35.0,
               libido=41.0, base_libido=34.0)
         text = core.build_injection("u1")
-        # 2026-12-25：运行时不再用 readiness 数值否决，改为“有亲近念头”的陈述。
-        self.assertIn("亲近的念头", text)
+        # 2026-12-28：恢复意愿下限；低好感且没心思时明确拒绝。
+        self.assertIn("没有那个心思", text)
         self.assertNotIn("还没到那一步", text)
         self.assertNotRegex(text, r"\d+/\d+")
         self.assertNotIn(CLAIM, text)

@@ -127,9 +127,9 @@ class DesireOutsideTheScene(unittest.TestCase):
         core = _core()
         _mood(core, libido=22.0)
         text = core.build_injection("u1")
-        # 2026-12-25：运行时不再用 readiness 数值否决，只说她此刻的欲望。
-        self.assertIn("我此刻的欲望", text)
-        self.assertIn("比平常淡", text)
+        # 2026-12-28：恢复意愿下限；她没那个心思时会明确说不想被碰。
+        self.assertIn("没有那个心思", text)
+        self.assertIn("不想被这样碰", text)
         self.assertNotRegex(text, r"\d+/\d+")
 
     def test_it_appears_even_though_ccb_did_not_fire(self):
@@ -146,9 +146,9 @@ class DesireOutsideTheScene(unittest.TestCase):
         core = _core()
         _mood(core, libido=22.0)
         text = core.build_injection("u1")
-        # 2026-12-25：不再输出“没有那个心思”的硬拒；只描述此刻欲望偏淡。
-        self.assertIn("我此刻的欲望", text)
-        self.assertIn("比平常淡", text)
+        # 2026-12-28：恢复意愿下限；没那个心思时她会拒绝，而不是一律接受。
+        self.assertIn("没有那个心思", text)
+        self.assertIn("不想被这样碰", text)
         # 门槛算术已经不作数了，注入里不该再出现这种话
         self.assertNotIn("还没到忍不住的那条线", text)
         self.assertNotIn("还差", text)

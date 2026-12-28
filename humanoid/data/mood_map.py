@@ -130,6 +130,9 @@ def generate_mood_tag(affection: float, libido: float, aggression: float, energy
     elif affection >= 40:
         parts.append(pick("mood_tag_affection_mid", base,
                           ("平静", "心平气和", "淡淡的", "没什么波澜")))
+    elif affection < 20:
+        parts.append(pick("mood_tag_affection_disgust", base,
+                          ("厌恶", "反感", "不想理人")))
     else:
         parts.append(pick("mood_tag_affection_low", base,
                           ("冷淡", "提不起劲", "闷闷的", "兴致不高")))
@@ -144,7 +147,7 @@ def generate_mood_tag(affection: float, libido: float, aggression: float, energy
                           ("想亲近人", "想有人说说话", "黏糊", "松快")))
     elif aggression <= 8 and libido <= 8 and affection < 70:
         parts.append(pick("mood_tag_calm", base, ("松弛", "自在", "没什么心事")))
-    elif affection < 70:
+    elif 40 <= affection < 70:
         parts.append(pick("mood_tag_plain", base, ("自然", "随性", "平常心")))
 
     unique: list[str] = []

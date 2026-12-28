@@ -262,11 +262,18 @@ class PrivateLifeTest(unittest.TestCase):
         self.assertIn("自己待着", consent.reason)
 
     def test_no_grant_never_yields_zero_ceiling(self):
-        """没授权时上限至少一档：0 级不再被她当成准入。"""
+        """没授权时上限至少一档：0 级不再被她当成准入。
+        2026-12-28：好感低到 20 以下时，没有显式许可会直接拒绝（用户要求恢复情绪/拒绝）。"""
         life = PrivateLife()
         low = life.allows("u4", floor=0.30, now=T0, libido=60.0, base_libido=34.0,
-                          arousal=90.0, affection=0.0)
+                          arousal=90.0, affection=30.0)
         self.assertGreaterEqual(low.grant_level, 1)
+
+        refused = life.allows("u4", floor=0.30, now=T0, libido=60.0, base_libido=34.0,
+                              arousal=90.0, affection=5.0)
+        self.assertFalse(refused.allowed)
+        self.assertEqual(refused.grant_level, 0)
+        self.assertIn("没亲近", refused.reason)
 
     def test_readiness_reads_her_own_numbers(self):
         life = PrivateLife()

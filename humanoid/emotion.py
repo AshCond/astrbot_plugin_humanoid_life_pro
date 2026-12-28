@@ -237,6 +237,18 @@ class EmotionLayer:
             return 0.50, _pick(("心里老想着你", "总在琢磨你的事"), index)
         return 0.0, ""
 
+    def absolute_attitude(self, profile: Dict[str, Any], index: int = 0) -> str:
+        """好感本身的绝对值也能说明态度，不只靠「比基线掉了多少」。
+
+        以前 `_attitude` 只比较 affection - base_affection：好感被设到 5（基线也跟着
+        变成 5）时差值是 0，她会像什么都没发生一样。这里补一层绝对低好感的态度，
+        让「没好感/被讨厌」直接有情绪，不依赖基线。
+        """
+        aff = _num(profile.get("affection"), _seed_affection(getattr(self, "_core", None)))
+        if aff < 20.0:
+            return _pick(("对你有点厌恶，不想让你靠近", "看见你就烦，想离远一点"), index)
+        return ""
+
     def _attitude(self, profile: Dict[str, Any], user_id: str, index: int) -> Tuple[float, str]:
         """对你的态度。含「记着上次那件事」这一类。"""
         ups, downs = self._today_events(user_id)
@@ -245,6 +257,9 @@ class EmotionLayer:
         aggr = _num(profile.get("aggression"), _seed_aggression(getattr(self, "_core", None)))
         base_aggr = _num(profile.get("base_aggression"), aggr)
 
+        low = self.absolute_attitude(profile, index)
+        if low:
+            return 0.74, low
         if downs >= 2:
             return 0.68, _pick(("上回那句话到现在都还窝火", "上次那事我还记着"), index)
         if aggr - base_aggr >= AGGRESSION_UP:

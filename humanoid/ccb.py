@@ -1907,11 +1907,14 @@ def evaluate(
     # （她自己的判断）则跳过全部数值门槛，只保留安全。
     # 她自己的那一票：仍然只由 self_model 决定（不看用户侧强迫/拒绝）。
     if consent is not None and not bool(getattr(consent, "allowed", False)):
-        note_reason(
-            "ccb_self_declined",
-            str(getattr(consent, "reason", "") or "她自己那侧没心思"),
-        )
-        return None
+        # 已经在进行中的场景不因为这一刻的 readiness/心情重新被拦死；
+        # 新请求仍按她的意愿拒绝（2026-12-28 恢复情绪/拒绝，但不打断已同意的场景）。
+        if not in_scene:
+            note_reason(
+                "ccb_self_declined",
+                str(getattr(consent, "reason", "") or "她自己那侧没心思"),
+            )
+            return None
     if consent is None:
         if coerced or refused:
             return None

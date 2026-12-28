@@ -1,5 +1,15 @@
 # 更新日志
 
+## v5.4.3 — 低好感态度与意愿拒绝（2026-12-28）
+
+- **用户可观察**：好感掉到 20 以下（例如 5）时，情绪注入会明确给出「厌恶/不想让你靠近」，心情标签不再补「自然/平常心」；对没有显式许可、又明显没好感的人，她不再接受亲密要求，注入会写明「没有那个心思，不想被这样碰；对方要求也不会答应」。进行中的已同意场景不因这一刻没心思被打断。
+- **改动**：`humanoid/emotion.py` 新增 `absolute_attitude()`，`_attitude()` 在好感 <20 时优先返回负面态度；`humanoid/prompt_builder.py` 在情绪注入里用低好感态度覆盖心智层正面情绪，并强化拒绝句；`humanoid/self_model.py` 新增 `LOW_AFFECTION_CUTOFF=20`，`allows()` 对无显式许可的低好感对象直接拒绝；`humanoid/core_instance.py` 的 `self_consent()` 恢复读取 `ccb_self_model_floor`（配置 0.0 只对好感 ≥75 的深入对象保留随时可用，其余人按 0.30 意愿下限），已同意场景返回允许；`humanoid/ccb.py` 在场景内不因这一刻的意愿重新拦死；`humanoid/data/mood_map.py` 低好感标签改为厌恶/反感且不再追加自然/平常心；`tests/test_v543_affection_consent.py` 新增 6 条，`tests/test_self_layer.py`、`test_v2287_ccb_presence.py`、`test_v302_ccb_truth.py` 更新低好感拒绝断言。
+- **原因**：旧 `_attitude()` 只比较 `affection - base_affection`，好感被设到 5 时基线也变 5，差值 0，情绪层什么都不说；`self_consent()` 把 floor 写死 0.0，`PrivateLife.allows()` 在低好感/没心思时仍返回允许；心智层正面情绪还会覆盖普通情绪。
+- **理由**：只拦明显没好感（<20）且没有显式许可的人，保留好感 20–40 且身体正热时按 readiness 走的既有行为；显式许可仍优先；不恢复旧版 40/50 关系门槛；安全闸/CCB 判定不变；不引入硬拉黑；进行中的已同意场景不因新意愿判断被打断。
+- **边界**：只改 Pro 的情绪表达与私生活意愿；市场版同步低好感情绪表达，但不含 CCB 意愿模块；不改变好感衰减/涨幅、亲密场景推进与安全闸。
+- **版本**：5.4.2 → 5.4.3。
+- **测试**：完整 `pytest tests -q -p no:randomly` —— **RAN 4001 / PASS 4000 / FAIL 0 / ERR 0 / skipped 1（6311 subtests passed，107.42 秒）**；新增 `tests/test_v543_affection_consent.py` 6 条，更新 `test_self_layer.py`、`test_v2287_ccb_presence.py`、`test_v302_ccb_truth.py` 的低好感拒绝断言。
+
 ## v5.4.2 — 群聊多人上下文与主动接话（2026-12-28）
 
 - **用户可观察**：群聊里每条消息会明确标出发送者，当前说话的人只是其中一位，不再把不同人的话合并成同一个人；主动社交决定插话并唤醒正常回复链路时，她会知道这次是主动接话、不是被点名，用短句接当前话题，不写成客服回复。

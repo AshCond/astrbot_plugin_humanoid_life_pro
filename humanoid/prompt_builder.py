@@ -941,10 +941,20 @@ class PromptBuilder:
                 _new_line = ""
             if _new_line:
                 text = _new_line
+        # 低好感的态度不能被心智层的「欣喜/期待」盖掉：用户明确说好感掉到 5
+        # 还像没事人、不会厌恶谁。绝对低好感时以关系态度为准。
+        try:
+            _prof = _profile_override if isinstance(_profile_override, dict) else self._core.mood.profile(user_id)
+            _low = self._emotion.absolute_attitude(_prof or {}, 0)
+            if _low:
+                text = _low
+                kind = "attitude"
+        except Exception:
+            pass
         # ccb 那句是场景里的实时状态（还带姿势/满足度），冷静期那句是会过期的状态
         # （cool_until 到点就消失），两者都不能按「逐字重复」压掉——压掉的结果是
         # 场景里突然没声音 / 她还在生气但注入里一字不提。只有普通情绪句才做去重。
-        if kind not in ("ccb", "cooling") and self._emotion_repeated(user_id, text):
+        if kind not in ("ccb", "cooling", "attitude") and self._emotion_repeated(user_id, text):
             return ""
         return bracket(text)
 
@@ -1365,7 +1375,9 @@ class PromptBuilder:
         if not bool(getattr(consent, "allowed", False)):
             # 她自己的结论先出来：不是「没到线」，是「这会儿不想」。
             reason = str(getattr(consent, "reason", "") or "")
-            head = "她此刻没有那个心思，亲近的念头比平常还淡"
+            head = "她此刻没有那个心思，不想被这样碰"
+            if "没亲近" in reason:
+                head += "；对方要求也不会答应"
             return head + ("（" + reason + "）" if reason else "")
         if diff >= 1.0:
             lead = "她此刻的欲望：比平常想要"
