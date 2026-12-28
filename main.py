@@ -3959,9 +3959,17 @@ class HumanoidCore(Star):
                 logger.debug(f"{LOG_PREFIX} 认主注入失败，本轮跳过: {exc}")
                 master_note = ""
             expression_note = self._aso_expression_block(event, core, user_id, is_group)
+            group_air_note = ""
+            if is_group and _event_extra(event, "_aso_group_air", None) is not None:
+                group_air_note = (
+                    "【这次是我在群里主动接话】没人点我名，不是直接问我。"
+                    "我只接当前群聊里值得接的那一下，用一两句短话，可以接梗或吐槽，"
+                    "不总结全场、不汇报状态、不客服腔。"
+                )
             blocks = [
                 block
-                for block in (state_note, injection, expression_note, closing_note, evidence_note,
+                for block in (state_note, injection, expression_note, group_air_note,
+                              closing_note, evidence_note,
                               psyche_note, psyche_urge, self_note, panel_note, master_note)
                 if block
             ]

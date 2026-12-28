@@ -1980,6 +1980,14 @@ class PromptBuilder:
                 "我在群里按群聊的场合说话，保持我自己的语气和当下状态，"
                 "不必主动汇报私事，但也不用把私聊里的自己完全抹掉"
             )
+            lines.append(
+                "群里有多个人，消息前的名字是发送者。当前说话的人只是其中一位，"
+                "不同人的话不是同一个人说的，回复时按对方的名字或称呼区分"
+            )
+            lines.append(
+                "在群里像普通群成员一样说话，用群里的说法，不把私聊腔、状态汇报、"
+                "私聊内容和私聊关系带进群，只接当前话题"
+            )
             try:
                 _umo = str(self._core._scope.get_self("last_umo", "") or "")
                 _mood_line = self._core.mood.group_mood_line(_umo)

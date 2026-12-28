@@ -5,7 +5,7 @@
 <sub>插件 ID `astrbot_plugin_humanoid_life_pro` · 作者 娜莉灵 · 需要 AstrBot **>4.27.5** · Python 3.10+</sub>
 <sub>网页面板需要 AstrBot **4.30+**；4.27.5~4.29 上插件照常跑，只是没有页面入口</sub>
 
-![version](https://img.shields.io/badge/version-v5.4.1-2563eb?style=flat-square)
+![version](https://img.shields.io/badge/version-v5.4.2-2563eb?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-QQ%20%7C%20AstrBot-2ea44f?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square)
 
