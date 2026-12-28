@@ -131,6 +131,31 @@ def strength_word(intensity: float) -> str:
     return STRENGTH_WORDS[-1][1]
 
 
+# 情绪家族 → 说话语气倾向。只给方向，不写台词；由 summary() 拼进情绪短句。
+TONE_HINTS: Dict[str, str] = {
+    "joy": "轻快、有活力",
+    "gratitude": "温和、真诚",
+    "calm": "平和、放松",
+    "hope": "带着期待",
+    "curiosity": "好奇、愿意追问",
+    "affection": "柔软、亲近",
+    "shy": "羞怯、含糊",
+    "social_anxiety": "局促、不安",
+    "fear": "紧张、谨慎",
+    "sadness": "低落、句子偏短",
+    "anger": "冲、句子短",
+    "shame": "歉疚、回避",
+}
+
+
+def tone_hint(word: str) -> str:
+    """按情绪词所属家族给一句短语气倾向；未知词返回空串。"""
+    row = ONTOLOGY.get(str(word or "").strip())
+    if not row:
+        return ""
+    return TONE_HINTS.get(row[0], "")
+
+
 class EmotionRuntime:
     """每个联系人一份情绪状态，存在 RoleScope 的 user 键 ``mind_emotion`` 里。"""
 
@@ -181,11 +206,8 @@ class EmotionRuntime:
             pass
 
     # ── 演化 ──────────────────────────────────────────────
-    def decay(self, user_id: str, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
-        data = self._read(user_id)
-        if data is None:
-            return None
-        moment = _finite(now, _finite(self._now()))
+    def _decay_data(self, data: Dict[str, Any], moment: float) -> Dict[str, Any]:
+        """按时间衰减一份数据；不写盘，调用方决定是否落回 scope。"""
         last = _finite(data.get("updated_at"), moment)
         dt = max(0.0, moment - last)
         if dt > 0:
@@ -211,6 +233,16 @@ class EmotionRuntime:
                 for i in range(3)
             ]
             data["updated_at"] = moment
+        return data
+
+    def decay(self, user_id: str, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+        data = self._read(user_id)
+        if data is None:
+            return None
+        moment = _finite(now, _finite(self._now()))
+        before = data.get("updated_at")
+        data = self._decay_data(data, moment)
+        if data.get("updated_at") != before:
             self._write(user_id, data)
         return data
 
@@ -322,10 +354,7 @@ class EmotionRuntime:
         return fired
 
     # ── 读出 ──────────────────────────────────────────────
-    def top(self, user_id: str, now: Optional[float] = None, limit: int = 3) -> List[Dict[str, Any]]:
-        data = self.decay(user_id, now)
-        if not data:
-            return []
+    def _top_from_data(self, data: Dict[str, Any], limit: int = 3) -> List[Dict[str, Any]]:
         out = []
         for item in data.get("active") or []:
             if isinstance(item, dict) and str(item.get("word") or "") in ONTOLOGY:
@@ -333,9 +362,14 @@ class EmotionRuntime:
         out.sort(key=lambda r: -_finite(r.get("intensity"), 0.0))
         return out[: max(1, limit)]
 
-    def pad_label(self, user_id: str, now: Optional[float] = None) -> str:
+    def top(self, user_id: str, now: Optional[float] = None, limit: int = 3) -> List[Dict[str, Any]]:
         data = self.decay(user_id, now)
-        pad = (data or {}).get("pad") or list(DEFAULT_PAD)
+        if not data:
+            return []
+        return self._top_from_data(data, limit)
+
+    @staticmethod
+    def _pad_label_of(pad: Any) -> str:
         p, a, d = (_finite(pad[i], DEFAULT_PAD[i]) for i in range(3))
         if p > 0.25 and a > 0.25:
             return "心情不错"
@@ -349,33 +383,106 @@ class EmotionRuntime:
             return "懒懒的"
         return "平和"
 
+    def pad_label(self, user_id: str, now: Optional[float] = None) -> str:
+        data = self.decay(user_id, now)
+        return self._pad_label_of((data or {}).get("pad") or list(DEFAULT_PAD))
+
+    @staticmethod
+    def _layers_from_top(top: List[Dict[str, Any]]) -> Dict[str, Optional[Dict[str, Any]]]:
+        if not top:
+            return {"dominant": None, "mixed": None, "slight": None}
+        dominant = top[0]
+        base = _finite(dominant.get("intensity"), 0.0)
+        mixed = None
+        slight = None
+        if len(top) > 1 and _finite(top[1].get("intensity"), 0.0) > base * 0.3:
+            mixed = top[1]
+            if len(top) > 2:
+                slight = top[2]
+        return {"dominant": dominant, "mixed": mixed, "slight": slight}
+
+    def layers(self, user_id: str, now: Optional[float] = None) -> Dict[str, Optional[Dict[str, Any]]]:
+        """主导 / 夹杂 / 微带三层。
+
+        夹杂（第二名）必须超过主导强度的 30% 才算；微带（第三名）只在有夹杂时
+        跟着显示。阈值和三层口径参考 emotionai，但数据仍用本体的强度与衰减。
+        """
+        return self._layers_from_top(self.top(user_id, now, limit=3))
+
+    def peek_layers(self, user_id: str, now: Optional[float] = None) -> Dict[str, Optional[Dict[str, Any]]]:
+        """只读三层：在内存里按时间衰减，不写回状态。"""
+        data = self._read(user_id)
+        if data is None:
+            return {"dominant": None, "mixed": None, "slight": None}
+        moment = _finite(now, _finite(self._now()))
+        data = self._decay_data(data, moment)
+        return self._layers_from_top(self._top_from_data(data, 3))
+
+    def peek_pad_label(self, user_id: str, now: Optional[float] = None) -> str:
+        data = self._read(user_id)
+        if data is None:
+            return self._pad_label_of(DEFAULT_PAD)
+        moment = _finite(now, _finite(self._now()))
+        data = self._decay_data(data, moment)
+        return self._pad_label_of(data.get("pad") or list(DEFAULT_PAD))
+
+    @staticmethod
+    def _summary_parts(layers: Dict[str, Optional[Dict[str, Any]]]) -> Tuple[str, str]:
+        dominant = layers.get("dominant")
+        if not dominant:
+            return "", ""
+        word = str(dominant.get("word") or "")
+        intensity = _finite(dominant.get("intensity"), 0.0)
+        cause = re.sub(r"\d+\.\d+|%", "", str(dominant.get("cause") or "").strip()).strip()
+        piece = f"{strength_word(intensity)}{word}"
+        if cause:
+            piece += f"（因为{cause[:24]}）"
+        parts = [piece]
+        mixed = layers.get("mixed")
+        if mixed:
+            parts.append(f"夹杂{str(mixed.get('word') or '')}")
+        slight = layers.get("slight")
+        if slight:
+            parts.append(f"微带{str(slight.get('word') or '')}")
+        text = "，".join(parts)
+        shown = [item for item in (dominant, mixed, slight) if item]
+        sig = "|".join(
+            f"{str(i.get('word'))}:{round(_finite(i.get('intensity'), 0.0), 2)}" for i in shown
+        )
+        tone = tone_hint(word)
+        line = f"此刻心里{text}"
+        if tone:
+            line += f"；语气倾向：{tone}"
+        return line + "；这只是底色，不要把它当台词念出来", sig
+
     def summary(self, user_id: str, now: Optional[float] = None, *, consume: bool = False) -> str:
         """给注入用的短句；同一签名在 10 分钟内不重复推送。"""
         data = self.decay(user_id, now)
         if not data:
             return ""
-        top = self.top(user_id, now, limit=1)
-        moment = _finite(now, _finite(self._now()))
-        parts = []
-        for item in top:
-            word = str(item.get("word") or "")
-            intensity = _finite(item.get("intensity"), 0.0)
-            cause = re.sub(r"\d+\.\d+|%", "", str(item.get("cause") or "").strip()).strip()
-            piece = f"{strength_word(intensity)}{word}"
-            if cause:
-                piece += f"（因为{cause[:24]}）"
-            parts.append(piece)
-        if not parts:
+        line, sig = self._summary_parts(self.layers(user_id, now))
+        if not line:
             return ""
-        text = "；".join(parts)
-        sig = "|".join(f"{str(i.get('word'))}:{round(_finite(i.get('intensity'), 0.0), 2)}" for i in top)
+        moment = _finite(now, _finite(self._now()))
         last = data.get("last_injected") if isinstance(data.get("last_injected"), dict) else {}
         if consume:
             if str(last.get("sig") or "") == sig and moment - _finite(last.get("at"), 0.0) < 600.0:
                 return ""
             data["last_injected"] = {"sig": sig, "at": moment}
             self._write(user_id, data)
-        return f"此刻心里{text}；这只是底色，不要把它当台词念出来"
+        return line
+
+    def peek_summary(self, user_id: str, now: Optional[float] = None) -> str:
+        """只读短句：给门面/主动消息看，不消费也不落盘。"""
+        data = self._read(user_id)
+        if data is None:
+            return ""
+        moment = _finite(now, _finite(self._now()))
+        data = self._decay_data(data, moment)
+        line, _sig = self._summary_parts(
+            self._layers_from_top(self._top_from_data(data, 3))
+        )
+        return line
 
     def snapshot(self, user_id: str, now: Optional[float] = None) -> Dict[str, Any]:
         data = self.decay(user_id, now) or self._default()

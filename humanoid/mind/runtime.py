@@ -12,7 +12,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
-from .emotions import EmotionRuntime
+from .emotions import EmotionRuntime, tone_hint
 from .events import ACTIVE, EXPRESSED, EventStore
 from ..text_utils import neutralize_stale_gap_mentions
 
@@ -165,6 +165,49 @@ class MindRuntime:
             return self.emotions.summary(user_id, now, consume=True)
         except Exception:
             return ""
+
+    def peek_emotion_line(self, user_id: str, now: Optional[float] = None) -> str:
+        """只读情绪短句：给门面/主动消息看，不消费、不写盘。"""
+        if not self.enabled() or not user_id:
+            return ""
+        try:
+            return self.emotions.peek_summary(user_id, now)
+        except Exception:
+            return ""
+
+    def emotion_state(self, user_id: str, now: Optional[float] = None) -> Dict[str, Any]:
+        """只读情绪快照：三层词、语气倾向与 PAD 底色。"""
+        if not self.enabled() or not user_id:
+            return {"available": False}
+        try:
+            layers = self.emotions.peek_layers(user_id, now)
+
+            def row(item: Any) -> Optional[Dict[str, Any]]:
+                if not isinstance(item, dict):
+                    return None
+                word = str(item.get("word") or "")
+                if not word:
+                    return None
+                return {
+                    "word": word,
+                    "intensity": round(float(item.get("intensity") or 0.0), 3),
+                    "cause": str(item.get("cause") or "")[:60],
+                }
+
+            dominant = row(layers.get("dominant"))
+            mixed = row(layers.get("mixed"))
+            slight = row(layers.get("slight"))
+            return {
+                "available": bool(dominant),
+                "dominant": dominant,
+                "mixed": mixed,
+                "slight": slight,
+                "tone": tone_hint(dominant["word"]) if dominant else "",
+                "pad_label": self.emotions.peek_pad_label(user_id, now),
+                "summary": self.emotions.peek_summary(user_id, now),
+            }
+        except Exception:
+            return {"available": False}
 
     def gap_repeat_guard(self, user_id: str, now: Optional[float] = None) -> str:
         """Public wrapper: whether recent outbound topics already dwell on the gap."""

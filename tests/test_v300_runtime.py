@@ -627,6 +627,15 @@ class FacadeRelationshipTest(unittest.TestCase):
         self.assertEqual(rel.get("nickname"), "阿哲")
         self.assertGreaterEqual(int(rel.get("turns") or 0), 0)
 
+    def test_brief_exposes_her_emotion(self):
+        self.core.mind.emotions.feel("10001", "愤怒", 0.8, cause="TA的话", now=self.core.now_epoch())
+        brief = self.facade.brief("bot1", "10001", task="proactive")
+        emotion = brief.get("emotion") or {}
+        self.assertTrue(emotion.get("available"))
+        self.assertEqual(emotion["dominant"]["word"], "愤怒")
+        self.assertEqual(emotion["tone"], "冲、句子短")
+        self.assertIn("语气倾向：冲、句子短", emotion["summary"])
+
     def test_user_block_exposes_peer_and_her_said_at(self):
         self.core.scope.set_user("10001", "last_interaction", 111.0)
         self.core.scope.set_user("10001", "peer_said_at", 111.0)

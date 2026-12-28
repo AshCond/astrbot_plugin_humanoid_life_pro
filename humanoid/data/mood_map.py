@@ -109,9 +109,24 @@ def generate_mood_tag(affection: float, libido: float, aggression: float, energy
     if word:
         parts.append(word)
 
-    if affection >= 70:
-        parts.append(pick("mood_tag_affection_high", base,
-                          ("开心", "心情不错", "愉快", "心里挺亮堂")))
+    # 底色：好感只做参考，不再单独决定「开心」；精力/亲近欲/攻击性各自有话说。
+    if aggression >= 40:
+        # 「气鼓鼓」是角色会说的话，不是第三人称叙述；换成一组的客观状态词
+        parts.append(pick("mood_tag_aggression", base,
+                          ("有点厌烦", "厌烦", "心里厌烦")))
+    elif affection >= 70:
+        if energy < 35:
+            parts.append(pick("mood_tag_high_aff_tired", base,
+                              ("提不起劲", "懒懒的", "没什么精神")))
+        elif libido >= 25:
+            parts.append(pick("mood_tag_high_aff_cozy", base,
+                              ("撒娇", "撒娇黏人", "有点撒娇")))
+        elif aggression < 25:
+            parts.append(pick("mood_tag_high_aff_bored", base,
+                              ("有点无聊", "无聊", "闲得无聊")))
+        else:
+            parts.append(pick("mood_tag_high_aff_plain", base,
+                              ("心情不错", "心里挺亮堂", "挺放松")))
     elif affection >= 40:
         parts.append(pick("mood_tag_affection_mid", base,
                           ("平静", "心平气和", "淡淡的", "没什么波澜")))
@@ -123,17 +138,13 @@ def generate_mood_tag(affection: float, libido: float, aggression: float, energy
     # 当门槛时，「矛盾」几乎每条消息都在，那不是矛盾，那是常态。
     if aggression >= 40 and libido >= 42:
         parts.append(pick("mood_tag_conflict", base, ("矛盾", "拧巴", "两个念头拧着")))
-    elif aggression >= 40:
-        # 「气鼓鼓」是角色会说的话，不是第三人称叙述；换成一组的客观状态词
-        parts.append(pick("mood_tag_aggression", base,
-                          ("有点烦躁", "压着火气", "心里不痛快")))
-    elif libido >= 42:
+    elif libido >= 42 and affection < 70:
         # 「想贴贴」同上。整块输出会变成「她今天想贴贴」——那是给她递台词。
         parts.append(pick("mood_tag_libido", base,
                           ("想亲近人", "想有人说说话", "黏糊", "松快")))
-    elif aggression <= 8 and libido <= 8:
+    elif aggression <= 8 and libido <= 8 and affection < 70:
         parts.append(pick("mood_tag_calm", base, ("松弛", "自在", "没什么心事")))
-    else:
+    elif affection < 70:
         parts.append(pick("mood_tag_plain", base, ("自然", "随性", "平常心")))
 
     unique: list[str] = []

@@ -340,9 +340,15 @@ class EmotionLayer:
             energy_val = 60.0
         tired = energy_val < 35.0
         out: List[Tuple[float, str]] = []
+        try:
+            now_ts = float(self._core.now_epoch())
+            last = float(profile.get("last_interaction", 0.0) or 0.0)
+            idle_hours = max(0.0, (now_ts - last) / 3600.0) if last > 0 else 0.0
+        except Exception:
+            idle_hours = 0.0
         # 烦：生理期（阶段 0）或精力见底
         if phase == 0 and tired:
-            out.append((0.48, _pick(("今天有点烦", "今天没什么耐心"), index)))
+            out.append((0.56, _pick(("有点厌烦", "今天没什么耐心"), index)))
         # 委屈：被惹了、但好感也掉了——不是发火，是心里发酸
         if d_aggr >= AGGRESSION_UP and d_aff <= SHIFT_LOW:
             out.append((0.55, _pick(("心里有点委屈", "鼻子有点酸"), index)))
@@ -355,6 +361,17 @@ class EmotionLayer:
         # 开心：好感明显高于基线 + 精力足（排卵期更亮一点）
         if d_aff >= SHIFT_HIGH and not tired:
             out.append((0.55 if phase == 4 else 0.53, _pick(("今天挺开心", "心里挺敞亮"), index)))
+        # 撒娇 / 无聊：不看好感涨幅，好感封顶也还能撒娇或觉得无聊。
+        if phase != 0 and energy_val >= 45.0:
+            if aff >= 70.0 and libido >= 25.0 and aggr < 40.0:
+                out.append((0.56, _pick(("想撒个娇", "有点想黏着你", "说话想软一点"), index)))
+            elif aff >= 70.0 and libido < 25.0 and aggr < 25.0:
+                out.append((0.56, _pick(("有点无聊", "闲得发慌"), index)))
+            elif idle_hours >= 2.0:
+                out.append((0.56, _pick(("有点无聊", "闲得发慌"), index)))
+        # 厌烦：精力见底也会出现，不看好感。
+        if energy_val < 35.0 and phase != 0:
+            out.append((0.56, _pick(("有点厌烦", "没什么耐心"), index)))
         # E1（v2.27.11）再加四维：疲倦 / 兴奋 / 心虚 / 期待。
         # 显著度压得低一些，只在上面几个更重的信号都不亮时才露头。
         if energy_val < 30.0:

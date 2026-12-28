@@ -239,6 +239,9 @@ def adopted_memories(scope: Any, user_id: str, limit: int = 4) -> List[Dict[str,
     return rows[-max(1, int(limit or 1)):]
 
 
+_POSITIVE_SIGNALS = ("positive", "apology", "comfort")
+
+
 def classify_signal(text: str) -> Dict[str, Any]:
     """轻量本地信号判定；不调模型，判不出返回 neutral。"""
     said = str(text or "")
@@ -312,6 +315,8 @@ def affect_snapshot(scope: Any, user_id: str, now: float = 0.0) -> Dict[str, Any
         "affinity": round(affinity, 2),
         "milestone": _milestone_of(affinity),
         "interactions": int(_num(raw.get("interactions"), 0.0)),
+        "positive": int(_num(raw.get("positive"), 0.0)) if raw.get("positive") is not None else None,
+        "last_interaction": _num(raw.get("updated_at"), 0.0),
         "updated_at": now_ts,
         "last_signal": str(raw.get("last_signal") or "neutral"),
     }
@@ -324,6 +329,14 @@ def note_message(scope: Any, user_id: str, text: str, now: float = 0.0) -> Dict[
         return {}
     now_ts = _num(now) or time.time()
     raw = rec.get("affect") if isinstance(rec.get("affect"), dict) else {}
+    had_affect = bool(raw)
+    positive_raw = raw.get("positive")
+    if positive_raw is not None:
+        positive: Optional[int] = int(_num(positive_raw, 0.0))
+    elif had_affect:
+        positive = None
+    else:
+        positive = 0
     score = max(NEGATIVE_MAX, min(POSITIVE_MAX, _num(raw.get("score"), 0.0)))
     updated = _num(raw.get("updated_at"), 0.0)
     if updated > 0 and now_ts > updated:
@@ -332,6 +345,8 @@ def note_message(scope: Any, user_id: str, text: str, now: float = 0.0) -> Dict[
     signal = classify_signal(text)
     kind = signal["kind"]
     intensity = float(signal["intensity"] or 0.0)
+    if kind in _POSITIVE_SIGNALS:
+        positive = (positive or 0) + 1
     delta = 0.0
     if kind == "positive":
         delta = MAX_STEP_PER_TURN * intensity
@@ -365,6 +380,8 @@ def note_message(scope: Any, user_id: str, text: str, now: float = 0.0) -> Dict[
         "last_signal": kind,
         "updated_stage": stage,
     }
+    if positive is not None:
+        raw["positive"] = positive
     rec["affect"] = raw
     if text:
         extract_profile_hints(scope, user_id, text)
@@ -514,11 +531,53 @@ _MILESTONE_LABELS = {
 }
 
 
+def _interaction_frequency(interactions: int, last_interaction: float, now: float) -> str:
+    if interactions <= 0 or last_interaction <= 0:
+        return "首次"
+    days = max(0.0, (now - last_interaction) / 86400.0)
+    if days < 1:
+        return "频繁"
+    if days < 3:
+        return "经常"
+    if days < 7:
+        return "偶尔"
+    return "稀少"
+
+
+def _relationship_trend(affection: Optional[float], affinity: float) -> str:
+    if affection is None:
+        return ""
+    if affection > affinity:
+        return "好感领先"
+    if affinity > affection:
+        return "亲近值领先"
+    return "平衡"
+
+
 def panel_payload(scope: Any, user_id: str, now: float = 0.0) -> Dict[str, Any]:
     """面板用的纯读数据：档案字段、未撤回的理解与情绪动力学快照。"""
     prof = profile(scope, user_id)
     aff = affect_snapshot(scope, user_id, now)
     rows = _visible_memories(scope, user_id)
+    mood_raw = None
+    try:
+        mood_raw = scope.peek_user(user_id, "mood", None) if scope is not None else None
+    except Exception:
+        mood_raw = None
+    affection = _num(mood_raw.get("affection"), None) if isinstance(mood_raw, dict) else None
+    now_ts = _num(now) or time.time()
+    interactions = int(_num(aff.get("interactions"), 0.0))
+    positive = aff.get("positive")
+    positive_ratio = None
+    if isinstance(positive, int) and interactions > 0:
+        positive_ratio = round(max(0.0, min(1.0, positive / interactions)) * 100.0, 1)
+    derived = {
+        "relationship_trend": _relationship_trend(affection, _num(aff.get("affinity"), 0.0)),
+        "positive_ratio": positive_ratio,
+        "interaction_frequency": _interaction_frequency(
+            interactions, _num(aff.get("last_interaction"), 0.0), now_ts
+        ),
+    }
     return {
         "profile": {key: prof.get(key, "") for key in PROFILE_FIELDS},
         "profile_labels": {key: _PROFILE_LABELS[key] for key in PROFILE_FIELDS},
@@ -539,6 +598,7 @@ def panel_payload(scope: Any, user_id: str, now: float = 0.0) -> Dict[str, Any]:
             **aff,
             "milestone_label": _MILESTONE_LABELS.get(str(aff.get("milestone", "")), str(aff.get("milestone", ""))),
         },
+        "derived": derived,
     }
 
 

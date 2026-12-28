@@ -426,6 +426,7 @@ class CoreFacade:
             # 只能从天气说起，还叫不出名字（用户的原话：「拿不到名称，根本不会叫人」）。
             if _s(user_id):
                 out["user"] = self._user(core, str(role_id), user_id)
+                out["emotion"] = self._emotion(core, user_id)
             # v3.0.0（联动 P2-2）：**所有 task** 都带 `relationship`。
             # 以前只有 status 才给，而社交层只调 proactive——`turns` 等字段永远拿不到。
             # 保留旧字段名与形状（只加不改），只把「什么时候给」放宽。
@@ -1266,6 +1267,31 @@ class CoreFacade:
             pass
         out.sort(key=lambda e: -float(e.get("at") or 0.0))
         return out[: max(0, int(limit))]
+
+    def _emotion(self, core: Any, user_id: str) -> Dict[str, Any]:
+        """她此刻自己的情绪（只读）：三层词、语气倾向与 PAD 底色。
+
+        主动消息用这一块判断「她自己现在是什么心情」，不再把 mood_tag 当成 TA 的状态。
+        门面读一眼不能消费/落盘：走 mind 的 peek_* 只读路径；拿不到返回 available=False。
+        """
+        uid = _s(user_id)
+        if not uid:
+            return {"available": False}
+        mind = getattr(core, "mind", None)
+        if mind is None:
+            return {"available": False}
+        try:
+            now = float(core.now_epoch())
+        except Exception:
+            now = 0.0
+        try:
+            fn = getattr(mind, "emotion_state", None)
+            data = fn(uid, now) if callable(fn) else None
+            if isinstance(data, dict):
+                return data
+        except Exception as exc:
+            self._debug(f"情绪快照失败: {exc}")
+        return {"available": False}
 
     def _relationship(self, core: Any, user_id: str) -> Dict[str, Any]:
         """给社交层的「这段关系」摘要：**所有 task 都返回**（v3.0.0，联动 P2-2）。

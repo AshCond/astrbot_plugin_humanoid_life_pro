@@ -1,5 +1,15 @@
 # 更新日志
 
+## v5.4.1 — 情绪表达与主动消息联动（2026-12-28）
+
+- **用户可观察**：情绪注入从只给主导一条，变成主导 + 夹杂 + 微带三层（夹杂需超过主导强度的 30%），并按主导情绪附一句语气倾向；好感 100 时也能出现撒娇、厌烦、无聊，心情标签不再因高好感固定写「开心」；关系画像面板新增关系趋势、正面互动占比、互动频率；主动社交 v5.5.2+ 会读取 `brief.emotion`，按她自己的情绪生成主动消息。
+- **改动**：`humanoid/mind/emotions.py` 新增 `TONE_HINTS`、`tone_hint()`、`layers()` 与只读 `peek_*`；`summary()` 输出三层与语气；`humanoid/mind/runtime.py` 新增 `emotion_state()`；`humanoid/emotion.py` 的 `_extra_moods()` 增加不依赖好感涨幅的撒娇/无聊/厌烦候选；`humanoid/data/mood_map.py` 的 `generate_mood_tag()` 按精力、亲近欲、攻击性生成「撒娇/厌烦/无聊」等状态；`humanoid/api.py` 的 `brief()` 新增 `emotion` 块；`humanoid/services/relationships.py` 的 `affect` 增加 `positive`、`last_interaction` 与 `panel_payload()["derived"]`；`views/panel/index.html` 展示三项派生指标。
+- **原因**：参考 emotionai 的表达层，Pro 原来只注入 top-1，有情绪词没有语气方向；高好感时心情标签固定偏「开心」，`_extra_moods` 的撒娇/负向维度又依赖好感涨幅，导致好感封顶后情绪单一；主动消息拿不到她自己的情绪，还把 `mood_tag` 误写成 TA 的状态。
+- **理由**：只改表达与展示，不引入 emotionai 的 `<thought>`、伪造消息或纯 LLM 自报；阈值 0.3 沿用其口径；数据仍用 PAD/本体/衰减/三道闸；高好感只保留关系底色，不再压掉撒娇/厌烦/无聊；门面走只读 `peek_*`，不消费、不建条目；旧档案缺 `positive` 不猜值，显示 —。
+- **边界**：不改情绪判定、衰减、好感/冷静期、关系阶段与安全闸；不引入硬拉黑；群聊仍按原逻辑；面板不建档（peek mood）；主动消息情绪块缺省时旧版社交层按原逻辑工作。
+- **版本**：5.4.0 → 5.4.1。
+- **测试**：完整 `pytest tests -q -p no:randomly` —— **RAN 3992 / PASS 3991 / FAIL 0 / ERR 0 / skipped 1（6311 subtests passed，82.25 秒）**；新增 `tests/test_v541_emotion_expression.py` 11 条，`test_v300_runtime.py` 补 1 条。
+
 ## v5.4.0 — 亲密连续性约束与物种身体部位适配（2026-12-27）
 
 - **用户可观察**：亲密场景进行中或余韵期，上下文里多一小段通用约束：保持原有人设口吻、有自己的下一步、不替对方写反应、场景没结束不总结谢幕、余韵后还是同一个人。物种身体部位按识别结果适配体感：人鱼/鲛人/海妖不写腿，半人马有手，四蹄/爪/鳞甲不写手，没有手臂的物种不写「抱紧」。

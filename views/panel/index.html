@@ -842,9 +842,14 @@ function renderRelationship(r, err) {
   if (err) return card("关系画像与理解", '<div class="hint">读不到：' + esc(err) + "</div>");
   if (!r || r.available === false) return card("关系画像与理解", '<div class="hint">' + esc((r && r.reason) || "读不到关系账本") + "</div>");
   const aff = r.affect || {};
+  const dv = r.derived || {};
+  const posText = dv.positive_ratio == null ? "—" : fmtNum(dv.positive_ratio) + "%";
   const head = '<div class="kv"><span>靠近感</span><span>' + esc(aff.label || "—") + "（" + fmtNum(aff.score) + "）</span></div>"
     + '<div class="kv"><span>亲近值</span><span>' + fmtNum(aff.affinity) + " · " + esc(aff.milestone_label || aff.milestone || "—") + "</span></div>"
-    + '<div class="kv"><span>互动回合</span><span>' + fmtNum(aff.interactions) + "</span></div>";
+    + '<div class="kv"><span>互动回合</span><span>' + fmtNum(aff.interactions) + "</span></div>"
+    + '<div class="kv"><span>关系趋势</span><span>' + esc(dv.relationship_trend || "—") + "</span></div>"
+    + '<div class="kv"><span>正面互动占比</span><span>' + esc(posText) + "</span></div>"
+    + '<div class="kv"><span>互动频率</span><span>' + esc(dv.interaction_frequency || "—") + "</span></div>";
   const labels = r.profile_labels || {};
   const prof = r.profile || {};
   const profHtml = Object.keys(labels).map(function (k) {
