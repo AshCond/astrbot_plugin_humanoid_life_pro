@@ -19,6 +19,7 @@ from typing import Any, Optional
 
 from astrbot.api import logger as _logger
 
+from .role_files import legacy_name_is_identity, role_file_tag, safe_name
 from .text_utils import has_stale_gap_mention, is_unusable_reply
 
 _FEEDBACK_PATTERNS = (
@@ -44,10 +45,6 @@ def looks_like_feedback(text: str) -> bool:
     return any(p.search(body) for p in _FEEDBACK_PATTERNS)
 
 
-def _safe_name(value: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]", "_", str(value or "default"))[:60] or "default"
-
-
 class StyleStore:
     """按角色保存表达偏好（带来源与审查状态）以及最近回复。"""
 
@@ -65,8 +62,12 @@ class StyleStore:
         self._config_provider = config_provider
         self._log = logger or _logger
         self._time = time_source or time.time
-        self.path = self._dir / f"style_{_safe_name(self.role_id)}.json"
+        self.path = self._dir / f"style_{role_file_tag(self.role_id)}.json"
+        self._legacy_path = self._dir / f"style_{safe_name(self.role_id)}.json"
+        self._loaded_from_legacy = False
         self._data = self._load()
+        if self._loaded_from_legacy:
+            self._save()
         self._purge_stale_gap_replies()
 
     def _cfg(self, name: str, default: Any) -> Any:
@@ -84,16 +85,28 @@ class StyleStore:
 
     # ---------- 存储 ----------
     def _load(self) -> dict[str, Any]:
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                raw.setdefault("version", 1)
-                raw.setdefault("items", [])
-                raw.setdefault("replies", {})
-                return raw
-        except Exception:
-            pass
-        return {"version": 1, "items": [], "replies": {}}
+        paths = [self.path]
+        # 旧文件名（style_<safe>.json）只有在 role_id 没被有损清洗时才归这个角色；
+        # persona-id:中文 这类旧文件可能被多个角色共用，不能再读。
+        if not self.path.exists() and legacy_name_is_identity(self.role_id):
+            paths.append(self._legacy_path)
+        for index, path in enumerate(paths):
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if not isinstance(raw, dict):
+                continue
+            owner = str(raw.get("role_id") or "")
+            if owner and owner != self.role_id:
+                continue
+            raw.setdefault("version", 1)
+            raw.setdefault("items", [])
+            raw.setdefault("replies", {})
+            raw["role_id"] = self.role_id
+            self._loaded_from_legacy = index > 0
+            return raw
+        return {"version": 1, "role_id": self.role_id, "items": [], "replies": {}}
 
     def _save(self) -> None:
         try:

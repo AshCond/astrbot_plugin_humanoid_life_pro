@@ -19,6 +19,8 @@ from typing import Any, Optional
 
 from astrbot.api import logger as _logger
 
+from .role_files import legacy_name_is_identity, role_file_tag, safe_name
+
 PURPOSE_JARGON = "黑话学习"
 
 _URL_RE = re.compile(r"https?://\S+|@\S+|\[CQ:[^\]]+\]")
@@ -90,10 +92,6 @@ def _parse_reply(raw: str) -> Optional[dict[str, Any]]:
     return data if isinstance(data, dict) else None
 
 
-def _safe_name(value: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]", "_", str(value or "default"))[:60] or "default"
-
-
 def _build_prompt(term: str, samples: list[str]) -> str:
     lines = "\n".join("- " + s[:120] for s in samples[:3])
     return (
@@ -128,8 +126,12 @@ class JargonStore:
         self._spawn = spawn
         self._log = logger or _logger
         self._time = time_source or time.time
-        self.path = self._dir / f"jargon_{_safe_name(self.role_id)}.json"
+        self.path = self._dir / f"jargon_{role_file_tag(self.role_id)}.json"
+        self._legacy_path = self._dir / f"jargon_{safe_name(self.role_id)}.json"
+        self._loaded_from_legacy = False
         self._data = self._load()
+        if self._loaded_from_legacy:
+            self._save()
         self._busy = False
 
     # ---------- 配置 ----------
@@ -145,20 +147,33 @@ class JargonStore:
 
     # ---------- 存储 ----------
     def _load(self) -> dict[str, Any]:
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                raw.setdefault("version", 1)
-                raw.setdefault("terms", {})
-                raw.setdefault("candidates", {})
-                raw.setdefault("queued", [])
-                raw.setdefault("rejected", [])
-                raw.setdefault("daily", {"day": "", "count": 0})
-                return raw
-        except Exception:
-            pass
+        paths = [self.path]
+        # 旧文件名（jargon_<safe>.json）只有在 role_id 没被有损清洗时才归这个角色；
+        # persona-id:中文 这类旧文件可能被多个角色共用，不能再读。
+        if not self.path.exists() and legacy_name_is_identity(self.role_id):
+            paths.append(self._legacy_path)
+        for index, path in enumerate(paths):
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if not isinstance(raw, dict):
+                continue
+            owner = str(raw.get("role_id") or "")
+            if owner and owner != self.role_id:
+                continue
+            raw.setdefault("version", 1)
+            raw.setdefault("terms", {})
+            raw.setdefault("candidates", {})
+            raw.setdefault("queued", [])
+            raw.setdefault("rejected", [])
+            raw.setdefault("daily", {"day": "", "count": 0})
+            raw["role_id"] = self.role_id
+            self._loaded_from_legacy = index > 0
+            return raw
         return {
             "version": 1,
+            "role_id": self.role_id,
             "terms": {},
             "candidates": {},
             "queued": [],

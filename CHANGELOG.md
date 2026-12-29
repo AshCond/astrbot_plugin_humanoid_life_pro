@@ -1,5 +1,14 @@
 # 更新日志
 
+## v5.4.4 — 角色表达数据文件隔离（2026-12-30）
+
+- **用户可观察**：不同角色（如「阿莉娜」与「娜莉灵」、「露娜」与「茉心」）不再共用同一份表达偏好、最近回复和群黑话文件；阿莉娜不会再把娜莉灵说过的句子当成「你最近说过」的样例照着接，黑话词库也不会互相注入。旧的共享文件不再被读取，每个角色从自己的新文件开始记录。
+- **改动**：`humanoid/style_learning.py` 与 `humanoid/jargon.py` 的 `StyleStore`/`JargonStore` 文件名改为「清洗后的可读前缀 + 原始 `role_id` 的 sha256 前 16 位」，新文件写入 `role_id` 并在读取时校验；新增 `humanoid/role_files.py` 统一文件名与旧文件归属判断；仅当旧文件名由未经清洗的 `role_id` 原样拼成（例如纯数字 QQ 号）时才把旧数据迁移到新路径，`persona-id:中文` 这类旧共享文件不再读取；`tests/test_v544_role_file_isolation.py` 新增 7 条，`tests/test_v522_gap_sources.py` 改为读取迁移后的新路径。
+- **原因**：旧 `_safe_name` 把 `role_id` 中所有非 `[A-Za-z0-9_.-]` 的字符替换成 `_`，`persona-id:阿莉娜` 与 `persona-id:娜莉灵` 都生成 `persona-id____`，`persona-id:露娜` 与 `persona-id:茉心` 都生成 `persona-id___`，两组角色分别共用 `style_*.json` 和 `jargon_*.json`。共享文件里 `replies[user_id]` 混着两个角色的回复，`inject_block()` 又把最后 3 条拼成「你最近说过」塞进系统提示，角色便照着另一个角色的腔调继续写，污染越滚越大。
+- **理由**：文件名直接包含原始 `role_id` 的哈希，任何两个不同 `role_id` 都不会再落到同一个文件；文件内记录 `role_id` 并在读取时校验，后续即使文件被手工复制也不会串读。旧文件迁移只接受未经有损清洗的 `role_id`，因为中文 persona 的旧共享文件无法可靠拆回各角色，宁可让它们从干净的新文件开始，也不把已经混入的内容读回来；已有 `state.json`、experience 与 psyche 里记录下来的旧回复不做清洗。
+- **版本**：5.4.3 → 5.4.4。
+- **测试**：完整 `pytest tests -q -p no:randomly` —— **RAN 4008 / PASS 4007 / FAIL 0 / ERR 0 / skipped 1（6311 subtests passed，159.96 秒）**；新增 `tests/test_v544_role_file_isolation.py` 7 条，更新 `test_v522_gap_sources.py` 读取新路径。
+
 ## v5.4.3 — 低好感态度与意愿拒绝（2026-12-28）
 
 - **用户可观察**：好感掉到 20 以下（例如 5）时，情绪注入会明确给出「厌恶/不想让你靠近」，心情标签不再补「自然/平常心」；对没有显式许可、又明显没好感的人，她不再接受亲密要求，注入会写明「没有那个心思，不想被这样碰；对方要求也不会答应」。进行中的已同意场景不因这一刻没心思被打断。

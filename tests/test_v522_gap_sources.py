@@ -63,8 +63,8 @@ class GapPredicateTest(unittest.TestCase):
 class StyleSourceTest(unittest.TestCase):
     def test_stale_replies_are_purged_and_not_echoed_again(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "style_role-1.json"
-            path.write_text(
+            legacy = Path(tmp) / "style_role-1.json"
+            legacy.write_text(
                 json.dumps(
                     {
                         "version": 1,
@@ -84,6 +84,8 @@ class StyleSourceTest(unittest.TestCase):
                 encoding="utf-8",
             )
             store = StyleStore(tmp, "role-1", config_provider=lambda: _Cfg())
+            path = store.path
+            self.assertNotEqual(path, legacy, "role-1 的旧文件应迁移到带哈希的新路径")
             block1 = store.inject_block("u1")
             self.assertIn("我在呢", block1)
             self.assertNotIn("四个钟头", block1)
