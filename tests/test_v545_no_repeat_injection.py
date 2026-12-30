@@ -75,13 +75,21 @@ class NoRepeatInjectionTest(unittest.TestCase):
                 who="u1",
                 when=T0 + 1,
             )
+            store.add(
+                KIND_ACTUAL,
+                "下午出门买了菜",
+                who="u1",
+                when=T0 + 2,
+            )
             core = SimpleNamespace(config=_Config(), experience_store=store)
             block = pb.episode_block(core, "u1")
             self.assertNotIn("回来啦，快过来让我抱抱", block,
                              "旧版留下的整轮原话不能被注入")
             self.assertNotIn("我回来了", block)
-            self.assertIn("我在厨房煮了面", block,
-                          "只关于她自己的经历仍可进「最近经历的」")
+            self.assertNotIn("我在厨房煮了面", block,
+                             "她自己的回复原话也不能再进「最近经历的」")
+            self.assertIn("下午出门买了菜", block,
+                          "真正发生过的事件仍可进「最近经历的」")
 
     def test_style_echo_does_not_quote_previous_reply(self):
         with tempfile.TemporaryDirectory() as tmp:

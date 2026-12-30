@@ -124,9 +124,17 @@ class ExperienceSourceTest(unittest.TestCase):
                 who="u1",
                 when=T0 + 1,
             )
+            store.add(
+                KIND_ACTUAL,
+                "下午出门买了菜",
+                who="u1",
+                when=T0 + 2,
+            )
             core = _Core(store)
             block = pb.episode_block(core, "u1")
-            self.assertIn("我在厨房煮了面", block)
+            self.assertIn("下午出门买了菜", block)
+            self.assertNotIn("我在厨房煮了面", block,
+                             "她自己的回复原话不进「最近经历的」")
             self.assertNotIn("四个钟头", block)
 
             store.add(
