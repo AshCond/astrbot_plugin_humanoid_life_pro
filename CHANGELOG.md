@@ -1,5 +1,14 @@
 # 更新日志
 
+## v5.4.5 — 日程预算硬上限与重复回复修复（2026-12-30）
+
+- **用户可观察**：每日模型调用额度用完后，日程生成不再每 30 秒重试，也不再每 5 分钟刷「今日预算已用完」；预算耗尽后退避到次日零点，当天由本地兜底段接上时间线。日程保留额改为从总额度里划出，其他用途用到 `budget - reserve` 就停，总调用量不会再越过 `llm_daily_call_budget`。角色回复不再复述上一轮对话或自己的上一句：用户消息里不再出现带上一轮回复原文的「〔我最近经历的〕」和「你最近说过」块。
+- **改动**：`humanoid/llm.py` 的 `_budget_verdict` 改为总预算硬上限，非日程用途在 `budget - reserve` 处返回新原因 `reserve`；`_schedule_reserve` 夹到 `budget - 1`；新增 `seconds_until_reset()`；预算类 `log_block` 每个用途+角色每天只记一次；`LLMResult` 带 `gate_reason`。`humanoid/services/schedule.py` 的 `_due` 按当前段记录困意已处理（`schedule_pressure_handled`），同一段只触发一次，并在该分支检查闸门；`ensure_fresh` 调模型前先查闸门，预算拒绝设退避到次日零点且不消费待处理事件；`ensure_role_materials` 预算拒绝时不再投递。`humanoid/core_instance.py` 的 `self_note_turn` 不再把「他：…／她：…」整轮原话写进经历；`humanoid/prompt_blocks.py` 的 `episode_block` 过滤旧版整轮原话条目；`humanoid/style_learning.py` 的 `inject_block` 只提醒别复读、不再列出上一轮回复原文；诊断文案与配置注释同步。
+- **原因**：线上 `llm_usage.json` 显示 2026-12-30 已用 300/300（日程 290、情绪 10）。旧 `_budget_verdict` 在总额度用完后仍允许日程使用保留额，总调用量可以越过预算；旧 `_due` 在困意越线时每个 30 秒 tick 都返回 True，模型排了醒着的段就反复生成，直到烧光额度；预算挡回不设退避，后台持续重试并刷日志。重复回复方面，会话记录里用户消息被注入的「〔我最近经历的〕」直接包含上一轮「他：…／她：…」原话，`style.inject_block` 也列出最近 3 条回复原文，模型照着这些句子复述。
+- **理由**：保留额只有从总预算内划出才能真正保护日程又不越过上限；困意触发按当前段去重，既保留「困到该换段」的能力，又不会在同一段内反复生成；预算耗尽退避到次日零点符合额度按自然日重置的语义。整轮对话原话属于会话历史，不属于「经历」；把它从经历注入与回复避重块里移除，模型就没有可复述的上一轮原文，同时保留只关于她自己的经历与「别复读」提醒。
+- **版本**：5.4.4 → 5.4.5。
+- **测试**：完整 `pytest tests -q -p no:randomly` —— **RAN 4018 / PASS 4017 / FAIL 0 / ERR 0 / skipped 1（6311 subtests passed，95.57 秒）**；新增 `tests/test_v545_budget_schedule_guard.py`、`tests/test_v545_no_repeat_injection.py`；重写 `tests/test_v3132_budget_reserve.py`；更新 `test_v510_jargon_style.py`、`test_v522_gap_sources.py`、`test_v544_role_file_isolation.py`。
+
 ## v5.4.4 — 角色表达数据文件隔离（2026-12-30）
 
 - **用户可观察**：不同角色（如「阿莉娜」与「娜莉灵」、「露娜」与「茉心」）不再共用同一份表达偏好、最近回复和群黑话文件；阿莉娜不会再把娜莉灵说过的句子当成「你最近说过」的样例照着接，黑话词库也不会互相注入。旧的共享文件不再被读取，每个角色从自己的新文件开始记录。

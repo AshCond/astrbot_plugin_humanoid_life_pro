@@ -87,10 +87,12 @@ class StyleSourceTest(unittest.TestCase):
             path = store.path
             self.assertNotEqual(path, legacy, "role-1 的旧文件应迁移到带哈希的新路径")
             block1 = store.inject_block("u1")
-            self.assertIn("我在呢", block1)
+            self.assertNotIn("我在呢", block1, "上一轮回复原文不该再注入")
+            self.assertIn("别原样重复", block1)
             self.assertNotIn("四个钟头", block1)
             block2 = store.inject_block("u2")
-            self.assertIn("只睡了四个钟头", block2)
+            self.assertNotIn("只睡了四个钟头", block2, "过期间隔回复同样只提醒、不复述")
+            self.assertIn("别原样重复", block2)
 
             saved = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(

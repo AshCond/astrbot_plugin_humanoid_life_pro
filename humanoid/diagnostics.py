@@ -1019,11 +1019,14 @@ def _build_report_body(
             lines.append("- 调用间隔：未限制（自然边界或明确打断可能造成相邻决定）")
         budget = snap["budget"]
         used = snap["used_today"]
-        lines.append(
-            f"- 今日预算：{used}/{budget} 次（所有 bot 共享，情绪分析不计入）"
-            if budget > 0
-            else f"- 今日预算：未限制（今天已用 {used} 次）"
-        )
+        reserve = int(snap.get("schedule_reserve", 0) or 0)
+        if budget > 0:
+            reserve_note = f"，为日程预留 {reserve} 次" if reserve > 0 else ""
+            lines.append(
+                f"- 今日预算：{used}/{budget} 次（所有 bot 共享，情绪分析也计入{reserve_note}）"
+            )
+        else:
+            lines.append(f"- 今日预算：未限制（今天已用 {used} 次）")
         # 按用途拆开。以前只有一个总数，「今天为什么只剩 20 次」是没法回答的问题——
         # 可能是日程排太满，也可能是情绪分析在批量跑，处置方式完全不同。
         by = snap.get("used_by_purpose") or {}

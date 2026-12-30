@@ -13,10 +13,10 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from .clock import day_key, resolve_zone
+from .clock import day_key, local, resolve_zone
 
 OUTCOME_OK = "ok"
 OUTCOME_NOT_FOUND = "not_found"
@@ -30,6 +30,13 @@ OUTCOME_NO_CANDIDATE = "no_candidate"
 PURPOSE_SCHEDULE = "日程生成"
 PURPOSE_MOOD = "情绪分析"
 PURPOSE_JARGON = "黑话学习"
+
+# 旧账本/旧调用方用英文用途名，保留兼容：它们同样算日程用途。
+_SCHEDULE_PURPOSES = frozenset({PURPOSE_SCHEDULE, "schedule"})
+
+
+def _is_schedule_purpose(purpose: str) -> bool:
+    return purpose in _SCHEDULE_PURPOSES
 
 # 一次 `generate()` 的**总**时间上限（跨候选、跨重试）——这是**硬上限**，不随
 # 面板的 timeout 放大。
@@ -143,19 +150,22 @@ GATE_EXEMPT_PURPOSES = frozenset({PURPOSE_MOOD, PURPOSE_JARGON})
 
 # 日程生成要留一份自己的额度（v3.1.32）。线上实测：情绪分析把 200 次预算吃光之后，
 # 日程生成一次都排不上，六个角色一整天只剩「睡一觉」「把床单洗了」这类本地兜底段。
-# 保留额只在总预算用完那一刻才起作用，平时不设限；占比四分之一、下限 24 次。
+# 保留额是**从总预算里划出来的**：其他用途用到 `budget - reserve` 就停，剩下的留给
+# 日程；总预算本身仍是硬上限，任何用途都不许越过 `budget`。
 SCHEDULE_RESERVE_SHARE = 0.25
 SCHEDULE_RESERVE_MIN = 24
 
 _GATE_IDLE = "idle"
 _GATE_INTERVAL = "interval"
 _GATE_BUDGET = "budget"
+_GATE_RESERVE = "reserve"
 _GATE_OFF = "off"
 
 _GATE_TEXT = {
     _GATE_IDLE: "空闲静默中",
     _GATE_INTERVAL: "未到最小调用间隔",
     _GATE_BUDGET: "今日预算已用完",
+    _GATE_RESERVE: "日程额度已预留",
     _GATE_OFF: "未触发节流",
 }
 
@@ -218,6 +228,9 @@ class LLMResult:
     # 还没注册完），不是模型坏了也不是配置写错了。调用方（日程）据此**不进退避**，
     # 下一轮直接重试，否则每次重启后的头半小时日程生成全挂、回落模板。
     retry_soon: bool = False
+    # 被闸门挡回时，记下闸门的理由（budget / reserve / idle / interval）。
+    # 调用方据此区分「预算用完，今天别再试」与「只是暂时被节流，稍后可恢复」。
+    gate_reason: str = ""
 
     def summary(self) -> str:
         if self.ok:
@@ -388,6 +401,11 @@ class GateVerdict:
     allowed: bool
     reason: str = _GATE_OFF
     detail: str = ""
+
+    @property
+    def budget_blocked(self) -> bool:
+        """是否属于预算类拦截（总额用完 / 保留额留给日程）。"""
+        return self.reason in (_GATE_BUDGET, _GATE_RESERVE)
 
     def describe(self) -> str:
         label = _GATE_TEXT.get(self.reason, self.reason)
@@ -828,6 +846,31 @@ class CallGate:
             self._synced_used = 0
             self._synced_by_purpose = {}
 
+    def seconds_until_reset(self, now: float | None = None) -> float:
+        """距离每日额度重置（她所在时区的下一个零点）还有多少秒。
+
+        预算耗尽后日程调度用它做退避：当天不再反复尝试，零点后自动恢复。
+        算不出来时退回 60 秒，至少不会因为坏时区名变成永远不恢复。
+        """
+        wall = self._wall() if now is None else float(now)
+        city = self._character_city()
+        tz = None
+        if city:
+            try:
+                tz = resolve_zone(city)[0]
+            except Exception:
+                tz = None
+        try:
+            current = local(wall, tz)
+            tomorrow = current.date() + timedelta(days=1)
+            reset = datetime(
+                tomorrow.year, tomorrow.month, tomorrow.day,
+                tzinfo=current.tzinfo,
+            )
+            return max(1.0, reset.timestamp() - wall)
+        except (OverflowError, OSError, ValueError, TypeError):
+            return 60.0
+
     def _idle_minutes(self) -> float:
         return max(0.0, float(getattr(self._config(), "llm_idle_silence_minutes", 0) or 0))
 
@@ -863,24 +906,40 @@ class CallGate:
         return max(0, int(getattr(self._config(), "llm_daily_call_budget", 0) or 0))
 
     def _schedule_reserve(self, budget: int) -> int:
-        """日程生成自己那份保留额；`budget<=0`（不限量）时没有保留额这回事。"""
+        """日程生成自己那份保留额；`budget<=0`（不限量）时没有保留额这回事。
+
+        保留额是总预算里的一部分，不是额外额度。预算只有 1 次时不能把唯一一次
+        全锁给日程（否则情绪分析永远跑不了），所以至少给其他用途留 1 次。
+        """
         if budget <= 0:
             return 0
-        return min(budget, max(SCHEDULE_RESERVE_MIN, int(budget * SCHEDULE_RESERVE_SHARE)))
+        reserve = min(budget, max(SCHEDULE_RESERVE_MIN, int(budget * SCHEDULE_RESERVE_SHARE)))
+        return min(reserve, max(0, budget - 1))
 
     def _budget_verdict(self, purpose: str, budget: int) -> GateVerdict | None:
         """预算闸：返回 None 表示放行，否则是拒绝结论。
 
-        总预算用完时，日程生成还能继续用自己那份保留额——否则情绪分析把额度吃光，
-        日程一整天退回本地兜底段（这是线上真实发生过的形态）。
+        总预算 `budget` 是硬上限：`used_today >= budget` 时任何用途都不放行。
+        在到达上限之前，非日程用途不能吃掉日程的保留额——其他用途用到
+        `budget - reserve` 就停，剩下的留给日程；日程自己可以用到总上限。
+        以前这里写成「总预算用完后日程还能继续调用」，结果总调用量可以越过
+        budget 一直涨到 budget + reserve，线上表现就是 300/300 之后还在烧钱。
         """
-        if budget <= 0 or self._used_today < budget:
+        if budget <= 0:
             return None
-        if purpose == PURPOSE_SCHEDULE:
-            used = self._used_by_purpose.get(PURPOSE_SCHEDULE, 0)
-            if used < self._schedule_reserve(budget):
-                return None
-        return GateVerdict(False, _GATE_BUDGET, f"今日 {self._used_today}/{budget} 次已用完")
+        used = self._used_today
+        if used >= budget:
+            return GateVerdict(False, _GATE_BUDGET, f"今日 {used}/{budget} 次已用完")
+        if not _is_schedule_purpose(purpose):
+            reserve = self._schedule_reserve(budget)
+            if reserve > 0 and used >= budget - reserve:
+                left = max(0, budget - used)
+                return GateVerdict(
+                    False,
+                    _GATE_RESERVE,
+                    f"今日已用 {used}/{budget} 次，剩余 {left} 次预留给日程",
+                )
+        return None
 
     def check(
         self,
@@ -903,12 +962,12 @@ class CallGate:
             self._roll_day()
             self._sync_from_disk()
             budget = self._daily_budget()
-            if self._budget_verdict(purpose, budget) is not None:
-                return GateVerdict(
-                    False,
-                    _GATE_BUDGET,
-                    f"今日 {self._used_today}/{budget} 次已用完（含情绪分析）",
-                )
+            denied = self._budget_verdict(purpose, budget)
+            if denied is not None:
+                detail = denied.detail
+                if purpose == PURPOSE_MOOD:
+                    detail = f"{detail}（含情绪分析）"
+                return GateVerdict(False, denied.reason, detail)
             return GateVerdict(True, _GATE_OFF, "情绪分析不参与空闲/间隔节流，但计入每日预算")
 
         self._roll_day()
@@ -918,7 +977,7 @@ class CallGate:
         # v4.4.2：自由日程模式下，日程生成是她自己的日子——不因「没人跟她说话」而静默，
         # 也不被最小调用间隔挡住；否则日程会一直停在几小时前，只剩睡/窝着/发呆。
         # 每日预算仍然生效。关闭 schedule_free_planning 则退回旧节流。
-        if purpose == PURPOSE_SCHEDULE and not budget_only:
+        if _is_schedule_purpose(purpose) and not budget_only:
             try:
                 _free_schedule = bool(self._config().schedule_free_planning)
             except Exception:  # noqa: BLE001 - 配置读不到按默认自由日程处理
@@ -990,14 +1049,31 @@ class CallGate:
         self._save_ledger()
 
     def log_block(self, purpose: str, verdict: GateVerdict, role_label: str = "") -> None:
-        """记录一次拦截。同一（理由, 角色）限速，否则每 30 秒一条能把日志刷爆。"""
+        """记录一次拦截。同一（理由, 角色）限速，否则每 30 秒一条能把日志刷爆。
+
+        预算类拦截（用完 / 保留额）每个用途、每个角色每天只记一次：额度耗尽后
+        后台还会周期性检查，但那是正常的「今天不再调」，不该每 5 分钟提醒一遍。
+        """
         if self._log is None or verdict.allowed:
             return
         now = self._mono()
-        key = f"{verdict.reason}@{role_label}"
-        if now - self._warned.get(key, -1e18) < GATE_WARN_INTERVAL_SECONDS:
-            return
-        self._warned[key] = now
+        if verdict.reason in (_GATE_BUDGET, _GATE_RESERVE):
+            day = self._local_day(self._wall())
+            key = f"budget:{purpose}@{role_label}@{day}"
+            if key in self._warned:
+                return
+            self._warned[key] = now
+            # 只留当天的预算键，别让字典随天数一直长。
+            for old in [
+                k for k in self._warned
+                if k.startswith("budget:") and not k.endswith("@" + day)
+            ]:
+                self._warned.pop(old, None)
+        else:
+            key = f"{verdict.reason}@{role_label}"
+            if now - self._warned.get(key, -1e18) < GATE_WARN_INTERVAL_SECONDS:
+                return
+            self._warned[key] = now
         who = f"（{role_label}）" if role_label else ""
         line = f"[humanoid_core] {purpose}{who} {verdict.describe()}，本次跳过"
         if purpose == PURPOSE_JARGON:
@@ -1244,6 +1320,7 @@ class LLMGateway:
                         outcome=OUTCOME_GATED,
                         detail=verdict.detail,
                         attempts=tuple(attempts),
+                        gate_reason=verdict.reason,
                     )
                     self._last_results[purpose] = result
                     return result

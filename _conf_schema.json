@@ -1118,7 +1118,7 @@
   },
   "reply_echo_enabled": {
     "description": "回复避重提醒",
-    "hint": "记录她最近说过的话，注入时提醒别原样重复；参考 novira 的 echo_guard。",
+    "hint": "记录她最近说过的话，注入时只提醒「别原样重复」，不再把上一轮回复原文列进提示词。",
     "type": "bool",
     "default": true
   },

@@ -2085,16 +2085,9 @@ class HumanoidCoreInstance:
         if store is not None:
             try:
                 said = (user_text or "").strip()
-                if len(said) >= 12 or len(reply) >= 40:
-                    # 层 B：这一轮的原话，只服务这个人。
-                    store.add(
-                        _experience.KIND_ACTUAL,
-                        "他：" + said[:60] + "／她：" + reply[:80],
-                        who=str(user_id or ""),
-                        source=_experience.SRC_CHAT,
-                        private=True,
-                    )
-                # 层 A：只关于她自己的那一句（无 who、非私人）。反思只读层 A。
+                # 不再把「他：…／她：…」整轮原话存成经历：这段会进「〔我最近经历的〕」
+                # 注入，模型看到自己上一轮的完整回复后会照着复述（线上反复出现）。
+                # 会话原话由 AstrBot 自己的会话历史负责；这里只存层 A（只关于她自己）。
                 own = _experience.self_layer_text(reply, said)
                 if own:
                     store.add(

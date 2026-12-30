@@ -320,6 +320,20 @@ def goals_block(core: Any, user_id: str, *, text: str = "") -> str:
 
 
 # ── 段三：近事 ──
+def _is_chat_transcript(raw: Any) -> bool:
+    """旧版写进经历流水的「他：…／她：…」整轮原话。
+
+    这种条目不是「经历」，是上一轮对话的副本；把它注入「我最近经历的」会让模型
+    看到自己上一轮的完整回复并照着复述。旧数据仍然留在文件里，读取时在这里挡掉。
+    """
+    text = str(raw or "")
+    if not text:
+        return False
+    if "／她：" in text or "／我：" in text:
+        return True
+    return text.startswith("他：") and "她：" in text
+
+
 def episode_block(core: Any, user_id: str, *, text: str = "") -> str:
     """最近经历过的事（experience 里**真的发生过**的条目，时间倒序最多 3 条）。
 
@@ -339,6 +353,8 @@ def episode_block(core: Any, user_id: str, *, text: str = "") -> str:
     items: List[str] = []
     for rec in rows:
         raw_what = str(rec.get("what") or "")
+        if _is_chat_transcript(raw_what):
+            continue
         what = _text(raw_what, 80)
         if not what or has_stale_gap_mention(raw_what):
             continue

@@ -87,7 +87,7 @@ class StyleTests(unittest.TestCase):
     def test_note_reply_echo(self):
         self.store.note_reply("u1", "我在呢")
         block = self.store.inject_block("u1")
-        self.assertIn("我在呢", block)
+        self.assertNotIn("我在呢", block, "不能把上一轮回复原文再塞回提示词")
         self.assertIn("别原样重复", block)
 
     def test_approve_unknown(self):

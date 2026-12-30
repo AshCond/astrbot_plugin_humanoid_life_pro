@@ -234,20 +234,20 @@ class StyleStore:
                 parts.append("他明确说过的表达偏好（照做，不要念出来）：\n" + "\n".join(lines))
         if self.echo_enabled():
             rows = (self._data.get("replies") or {}).get(uid) or []
-            recent: list[str] = []
+            has_recent = False
             for row in rows[-6:]:
                 body = str(row.get("text") or "").strip()[:120] if isinstance(row, dict) else ""
                 if (
                     body
                     and not is_unusable_reply(body)
                     and not has_stale_gap_mention(body)
-                    and body not in recent
                 ):
-                    recent.append(body[:40])
-            if recent:
-                parts.append(
-                    "你最近说过：" + "；".join(recent[-3:]) + "。别原样重复这些开头和句子。"
-                )
+                    has_recent = True
+                    break
+            if has_recent:
+                # 只提醒「别复读」，不再把最近回复的原文列出来：把原文塞进提示词
+                # 等于把要避开的句子亲手递到模型面前，模型反而照着上一轮复述。
+                parts.append("提醒：别原样重复你最近说过的话或开头，换一种说法。")
         return "\n".join(parts)
 
     def list_items(self, user_id: Optional[str] = None) -> list[dict[str, Any]]:

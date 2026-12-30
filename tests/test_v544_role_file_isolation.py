@@ -39,10 +39,13 @@ class RoleFileIsolationTest(unittest.TestCase):
         b = StyleStore(self.dir, "persona-id:娜莉灵", config_provider=lambda: _Cfg())
         self.assertNotEqual(a.path, b.path)
         a.note_reply("u1", "阿莉娜的话")
-        self.assertIn("阿莉娜的话", a.inject_block("u1"))
-        self.assertNotIn("阿莉娜的话", b.inject_block("u1"))
+        self.assertNotIn("阿莉娜的话", a.inject_block("u1"),
+                         "回复原文不再注入提示词")
+        self.assertEqual(a._data["replies"]["u1"][-1]["text"], "阿莉娜的话")
+        self.assertNotIn("u1", (b._data.get("replies") or {}),
+                         "另一个角色的文件里不该出现这条回复")
         b2 = StyleStore(self.dir, "persona-id:娜莉灵", config_provider=lambda: _Cfg())
-        self.assertNotIn("阿莉娜的话", b2.inject_block("u1"))
+        self.assertNotIn("u1", (b2._data.get("replies") or {}))
 
     def test_style_preferences_do_not_collide(self):
         a = StyleStore(self.dir, "persona-id:露娜", config_provider=lambda: _Cfg())
@@ -116,9 +119,12 @@ class RoleFileIsolationTest(unittest.TestCase):
         )
         store = StyleStore(self.dir, "role-1", config_provider=lambda: _Cfg())
         self.assertNotEqual(store.path, legacy)
-        self.assertIn("旧数据还在", store.inject_block("u1"))
+        self.assertNotIn("旧数据还在", store.inject_block("u1"),
+                         "旧回复原文不再注入提示词")
         saved = json.loads(store.path.read_text(encoding="utf-8"))
         self.assertEqual(saved["role_id"], "role-1")
+        self.assertEqual(saved["replies"]["u1"][0]["text"], "旧数据还在",
+                         "旧文件里的回复数据要迁过来，只是不再注入")
 
     def test_legacy_identity_safe_jargon_file_is_migrated(self):
         legacy = self.dir / "jargon_role-1.json"

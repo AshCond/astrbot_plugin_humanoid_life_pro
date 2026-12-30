@@ -2658,6 +2658,9 @@ class ScheduleService:
     # 就没了着落。留一份尾部给 `_history_for_prompt` 当「昨天的收尾」。
     PREV_DAY_KEY = "prev_day_schedule"
     PREV_DAY_KEEP = 8
+    # 困意越线只该对「当前这一段」触发一次：模型即使排了醒着的段，也不能每 30 秒
+    # 再触发一轮生成。记下已经处理过的当前段身份（日期|start|end）。
+    PRESSURE_HANDLED_KEY = "schedule_pressure_handled"
 
     def _wall_clock(self) -> float:
         """墙钟秒（epoch）。走**注入的时钟**：冻结时钟的测试才验证得到 TTL 过期，
@@ -3742,6 +3745,51 @@ class ScheduleService:
         """
         return self._due(roll=False)
 
+    def _pressure_mark(self, slot: Mapping[str, Any] | None) -> str:
+        if not isinstance(slot, Mapping):
+            return ""
+        return (
+            f"{self._clock.today_str()}|{slot.get('start') or ''}|{slot.get('end') or ''}"
+        )
+
+    def _pressure_handled(self, slot: Mapping[str, Any] | None) -> bool:
+        mark = self._pressure_mark(slot)
+        if not mark:
+            return False
+        try:
+            stored = str(self._scope.get_self(self.PRESSURE_HANDLED_KEY, "") or "")
+        except Exception:
+            return False
+        return stored == mark
+
+    def _remember_pressure_handled(self, slot: Mapping[str, Any] | None) -> None:
+        mark = self._pressure_mark(slot)
+        if not mark:
+            return
+        try:
+            if str(self._scope.get_self(self.PRESSURE_HANDLED_KEY, "") or "") != mark:
+                self._scope.set_self(self.PRESSURE_HANDLED_KEY, mark)
+        except Exception:
+            pass
+
+    def _clear_pressure_handled(self) -> None:
+        try:
+            if str(self._scope.get_self(self.PRESSURE_HANDLED_KEY, "") or ""):
+                self._scope.set_self(self.PRESSURE_HANDLED_KEY, "")
+        except Exception:
+            pass
+
+    def _mark_pressure_if_needed(self) -> None:
+        """刚装上新段且困意仍越线：记下这一段，别再被同一个越线条件反复触发。"""
+        try:
+            body = self._body_snapshot() or {}
+            pressure = float(body.get("sleep_pressure", 0.0) or 0.0)
+        except Exception:
+            return
+        if pressure < CHANGE_TRIGGER_SLEEP_PRESSURE:
+            return
+        self._remember_pressure_handled(self.active_segment())
+
     def _due(self, *, roll: bool) -> bool:
         cfg = self.config
         segs = self.segments()
@@ -3770,7 +3818,13 @@ class ScheduleService:
         if body:
             pressure = float(body.get("sleep_pressure", 0.0) or 0.0)
             if pressure >= CHANGE_TRIGGER_SLEEP_PRESSURE:
-                return True
+                # 同一个越线状态只对当前这一段触发一次。模型排了醒着的段、困意却
+                # 没消时，旧写法每个 30 秒 tick 都返回 True，一天能把整天的模型
+                # 额度烧光；现在这一段已经处理过就等它自然结束，不再重复生成。
+                if not self._pressure_handled(active) and self._gate_allows():
+                    return True
+            elif roll:
+                self._clear_pressure_handled()
         # 刚有人打破安静来找过她：给她一个「要不要停下手上这件事」的时机。
         # 这是「中途被打断 / 去干点别的」唯一的人工触发口，以前完全没有，
         # 所以一天下来每段都像排好的任务，从来没有中途变过。
@@ -4419,6 +4473,28 @@ class ScheduleService:
             interrupted_ts = 0.0
             event_phrase = ""
             if attempt_llm:
+                # 进模型前先问一次闸门：预算已经用完时不该再构建提示词、不该每 30 秒
+                # 重试一次。被预算挡下就把退避设到明天零点，今天剩下的 tick 直接走本地段。
+                gate = getattr(self.gateway, "gate", None)
+                if gate is not None:
+                    role_id = str(getattr(self._scope, "role_id", "") or "")
+                    verdict = gate.check(
+                        PURPOSE,
+                        budget_only=ignore_cooldown,
+                        role_id=role_id,
+                        ignore_interval=force or ignore_cooldown,
+                    )
+                    if not verdict.allowed:
+                        gate.log_block(PURPOSE, verdict, role_id)
+                        self._last_outcome = OUTCOME_GATED
+                        if verdict.budget_blocked:
+                            try:
+                                wait = float(gate.seconds_until_reset())
+                            except Exception:
+                                wait = 60.0
+                            self._retry_after = self._monotonic() + max(1.0, wait)
+                        attempt_llm = False
+            if attempt_llm:
                 # 「这次是不是被人打断触发的」只在**真的要去生成**时才取走；
                 # 退避中不取，留到下一轮。取走时拿到原始时间戳，被闸门挡回时
                 # 原样还回（不重新计时，保鲜期才拦得住无限续命）。
@@ -4483,6 +4559,7 @@ class ScheduleService:
                     slot = dict(slot)
                     slot["event"] = "尝试找时间吃点东西"
                 self._append_segment(slot, today)
+                self._mark_pressure_if_needed()
                 return True
         finally:
             if attempt_llm:
@@ -4531,6 +4608,20 @@ class ScheduleService:
         cfg = self._config()
         if self.gateway is None or not cfg.use_llm_schedule:
             return False
+        gate = getattr(self.gateway, "gate", None)
+        if gate is not None:
+            try:
+                verdict = gate.check(
+                    PURPOSE,
+                    budget_only=True,
+                    role_id=str(getattr(self._scope, "role_id", "") or ""),
+                )
+            except Exception:
+                verdict = None
+            if verdict is not None and not verdict.allowed:
+                # 额度已经用完（或留给日程的额度不可用）：素材生成是锦上添花，
+                # 不该继续排后台任务；等次日零点或额度恢复后再来。
+                return False
         if self._role_task is not None and not self._role_task.done():
             return False
         now = float(self._monotonic())
@@ -4788,6 +4879,14 @@ class ScheduleService:
                 # 被节流跳过不是 provider 故障，不能进 30 分钟退避——那会让
                 # 「用户一说话就恢复」也一起失效。也不往 last_error 上挂：
                 # 那是给用户看的诊断位，不该长期显示一个无须处理的节流提示。
+                # 预算类拦截例外：额度要到次日零点才恢复，退避到那时，别每 30 秒重试。
+                if getattr(result, "gate_reason", "") in ("budget", "reserve"):
+                    gate = getattr(self.gateway, "gate", None)
+                    try:
+                        wait = float(gate.seconds_until_reset()) if gate is not None else 60.0
+                    except Exception:
+                        wait = 60.0
+                    self._retry_after = self._monotonic() + max(1.0, wait)
                 if interrupted:
                     # 这次「来访」只是没挤进队列（闸门被别的调用占着），**原样**还回去：
                     # 保留原始时间戳，不重新计时——否则反复被挡就能一直续命、突破保鲜期。
