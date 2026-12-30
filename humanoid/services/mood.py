@@ -1951,6 +1951,25 @@ class MoodService:
                     group_interval = interval
                 interval = max(interval, group_interval)
             should_call_llm = cfg.mood_use_llm_for_delta and messages_since >= interval
+            if should_call_llm:
+                # 预算已经用完就别再每攒一批就试一次：既不省下一次真实调用（闸门
+                # 本来会挡），还会让外层的「未返回结果」警告隔几条消息刷一遍。
+                # 预算拦截日志仍然只记一次/天/角色，方便诊断知道为什么停了。
+                gate = getattr(self._gateway, "gate", None)
+                if gate is not None:
+                    role_id = str(getattr(self._scope, "role_id", "") or "")
+                    try:
+                        verdict = gate.check(
+                            PURPOSE_MOOD, budget_only=True, role_id=role_id
+                        )
+                    except Exception:
+                        verdict = None
+                    if verdict is not None and not verdict.allowed:
+                        try:
+                            gate.log_block(PURPOSE_MOOD, verdict, role_id)
+                        except Exception:
+                            pass
+                        should_call_llm = False
             if should_call_llm and base_delta.affection <= LLM_SKIPPABLE_AFFECTION:
                 # 本地已经判死了（骂人/重话），模型的结果到了也会被 `_resolve_delta`
                 # 整段丢掉——这次调用纯白花。省掉它：结果一个数都不差，还快一拍。
@@ -2013,7 +2032,9 @@ class MoodService:
                 try:
                     where = f"session={umo or user_id} 条数={len(batch)} 指纹={_batch_fingerprint(batch)}"
                     if llm_delta is None:
-                        self._log.warning(f"[humanoid_core] 情绪分析未返回结果：{where}")
+                        self._warn_throttled(
+                            f"情绪分析未返回结果：{where}", "result"
+                        )
                     else:
                         self._log.info(f"[humanoid_core] 情绪分析批次：{where}")
                 except Exception:
@@ -3200,6 +3221,7 @@ class MoodService:
             timeout=float(cfg.mood_update_timeout),
             attempts_per_provider=1,
             purpose=PURPOSE_MOOD,
+            role_label=str(getattr(self._scope, "role_id", "") or ""),
         )
         if not result.ok:
             if self._log is not None:

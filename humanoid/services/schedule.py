@@ -18,7 +18,14 @@ from typing import Any
 from ..clock import Clock
 from ..config import HumanoidConfig
 from ..jsonx import extract_json_array, extract_json_object
-from ..llm import OUTCOME_GATED, OUTCOME_OK, LLMGateway, LLMResult, ProviderResolver
+from ..llm import (
+    OUTCOME_GATED,
+    OUTCOME_OK,
+    LLMGateway,
+    LLMResult,
+    ProviderResolver,
+    PURPOSE_ROLE_MATERIALS,
+)
 from ..persona import PERSONA_PROMPT_MAX, Persona, truncate
 from ..role_basics import PROFILE_KEY as BASICS_KEY
 from ..role_basics import age_at as _basics_age
@@ -3830,7 +3837,7 @@ class ScheduleService:
         # 所以一天下来每段都像排好的任务，从来没有中途变过。
         # 只有走大模型日程时才有意义：纯模板兜底没有「让模型改主意」这一层，
         # 放它进来只会白白重排一次模板。
-        if cfg.use_llm_schedule and self._fresh_interruption(clear=roll) and self._gate_allows():
+        if cfg.use_llm_schedule and self._gate_allows() and self._fresh_interruption(clear=roll):
             return True
         return False
 
@@ -4612,7 +4619,7 @@ class ScheduleService:
         if gate is not None:
             try:
                 verdict = gate.check(
-                    PURPOSE,
+                    PURPOSE_ROLE_MATERIALS,
                     budget_only=True,
                     role_id=str(getattr(self._scope, "role_id", "") or ""),
                 )
@@ -4687,7 +4694,7 @@ class ScheduleService:
                 timeout=float(cfg.schedule_llm_timeout_seconds),
                 attempts_per_provider=1,
                 retry_interval=float(cfg.schedule_retry_interval_seconds),
-                purpose=PURPOSE,
+                purpose=PURPOSE_ROLE_MATERIALS,
                 ignore_cooldown=True,
                 role_label=str(self._scope.role_id or ""),
             )

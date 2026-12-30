@@ -1,5 +1,14 @@
 # 更新日志
 
+## v5.4.6 — 辅助调用独立计费与情绪预算前置拦截（2026-12-30）
+
+- **用户可观察**：预算用完后，情绪分析不再每隔几条消息尝试一次，也不会再刷「情绪分析失败：已被节流跳过」「情绪分析未返回结果」警告；心理记录、自我反思、角色素材各自独立计费，不再占用日程保留额；预算挡回日程时，用户来访标记不会被吞掉，预算恢复后仍能触发一次重排。
+- **改动**：`humanoid/llm.py` 新增 `PURPOSE_PSYCHE="心理记录"`、`PURPOSE_SELF="自我反思"`、`PURPOSE_ROLE_MATERIALS="角色素材"`，并入 `GATE_EXEMPT_PURPOSES`（绕开空闲/最小间隔，但仍占每日预算并受保留额约束）。`humanoid/psyche.py`、`humanoid/self_model.py` 改用各自用途；`humanoid/services/schedule.py` 的角色素材改用 `PURPOSE_ROLE_MATERIALS`，`_due` 先检查闸门再消费来访标记。`humanoid/services/mood.py` 调模型前先查预算，预算不足时跳过并每天每角色记一次拦截日志；`情绪分析未返回结果` 警告改为 5 分钟节流；调用带 `role_label`。
+- **原因**：线上 23:32、23:37、23:49 的日志显示预算耗尽后情绪分析仍按消息间隔反复尝试并刷警告；心理记录、自我反思、角色素材原来都挂在「日程生成」用途，既挤占日程额度，也让诊断里的日程调用数失真；`_due` 在闸门拒绝前就消费来访标记，预算耗尽时用户消息触发的重排会被丢掉。
+- **理由**：辅助调用独立计费后，日程保留额只留给日程，诊断也能看出每个用途的实际消耗；预算拦截前置到调用前，既省掉无效尝试，也避免失败警告刷屏；来访标记只在真正可生成时消费，预算恢复后不会丢事件。
+- **版本**：5.4.5 → 5.4.6。
+- **测试**：完整 `pytest tests -q -p no:randomly` —— **RAN 4021 / PASS 4020 / FAIL 0 / ERR 0 / skipped 1（6311 subtests passed，87.63 秒）**；新增 `tests/test_services.py::MoodTest::test_budget_exhausted_skips_mood_before_provider`、`tests/test_v545_budget_schedule_guard.py::BudgetBackoffTest` 的用途/来访用例，更新 `test_psyche.py`、`test_self_layer.py` 的用途断言。
+
 ## v5.4.5 — 日程预算硬上限与重复回复修复（2026-12-30）
 
 - **用户可观察**：每日模型调用额度用完后，日程生成不再每 30 秒重试，也不再每 5 分钟刷「今日预算已用完」；预算耗尽后退避到次日零点，当天由本地兜底段接上时间线。日程保留额改为从总额度里划出，其他用途用到 `budget - reserve` 就停，总调用量不会再越过 `llm_daily_call_budget`。角色回复不再复述上一轮对话或自己的上一句：用户消息里不再出现带上一轮回复原文的「〔我最近经历的〕」和「你最近说过」块。

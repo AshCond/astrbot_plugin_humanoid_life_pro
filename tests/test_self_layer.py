@@ -476,6 +476,8 @@ class SelfWriterTest(unittest.TestCase):
         )
         import asyncio
         self.assertTrue(asyncio.run(writer.reflect(user_id="u1", her_lines="别催", now=T0)))
+        self.assertEqual(gateway.calls[0].get("purpose"), "自我反思",
+                         "自我反思要独立计费，不再混进日程额度")
         model = store.model()
         statements = [e.statement for e in model.entries.values()]
         self.assertIn("她不喜欢被催着说话", statements)

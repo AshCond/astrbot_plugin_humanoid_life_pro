@@ -35,6 +35,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from .llm import PURPOSE_SELF
+
 LOG_PREFIX_SELF = "[self_model]"
 
 SELF_KEY = "self_model"
@@ -1105,7 +1107,7 @@ class SelfWriter:
                     self._cfg("psyche_llm_timeout_seconds",
                               self._cfg("schedule_llm_timeout_seconds", 30)))),
                 attempts_per_provider=1,
-                purpose="日程生成",
+                purpose=PURPOSE_SELF,
                 role_label=str(self.store.role_id or ""),
             )
         except Exception as exc:

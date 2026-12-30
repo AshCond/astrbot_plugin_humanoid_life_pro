@@ -17,11 +17,15 @@ from zoneinfo import ZoneInfo
 from humanoid.config import HumanoidConfig
 from humanoid.llm import (
     CallGate,
+    GATE_EXEMPT_PURPOSES,
     GateVerdict,
     LLMGateway,
     ProviderResolver,
     PURPOSE_MOOD,
+    PURPOSE_PSYCHE,
+    PURPOSE_ROLE_MATERIALS,
     PURPOSE_SCHEDULE,
+    PURPOSE_SELF,
 )
 from humanoid.persona import Persona
 from humanoid.services.schedule import ScheduleService
@@ -119,6 +123,40 @@ class PressureStormTest(unittest.IsolatedAsyncioTestCase):
 
 
 class BudgetBackoffTest(unittest.IsolatedAsyncioTestCase):
+    async def test_budget_exhausted_does_not_consume_interruption(self):
+        service, _store, clock, provider, _gate, wall, mono, body, _log = _build(
+            llm_daily_call_budget=1,
+        )
+        body["sleep_pressure"] = 0.0
+        self.assertTrue(await service.ensure_fresh())
+        self.assertEqual(provider.calls, 1)
+        _advance(clock, wall, mono, 5 * 60)
+        service.note_interruption()
+        original = service._interrupt_at
+        self.assertGreater(original, 0.0)
+        self.assertFalse(service.refresh_due(), "预算用完时不该因来访再触发")
+        self.assertEqual(service._interrupt_at, original,
+                         "预算挡回不能把来访标记吞掉")
+
+    async def test_psyche_and_self_have_own_purposes_not_schedule(self):
+        self.assertIn(PURPOSE_PSYCHE, GATE_EXEMPT_PURPOSES)
+        self.assertIn(PURPOSE_SELF, GATE_EXEMPT_PURPOSES)
+        self.assertIn(PURPOSE_ROLE_MATERIALS, GATE_EXEMPT_PURPOSES)
+        service, _store, _clock, _provider, gate, _wall, _mono, _body, _log = _build(
+            llm_daily_call_budget=4,
+        )
+        for _ in range(3):
+            gate.consume(PURPOSE_MOOD)
+        self.assertFalse(gate.check(PURPOSE_PSYCHE, budget_only=True).allowed,
+                         "心理记录不能越过程序保留额")
+        self.assertFalse(gate.check(PURPOSE_SELF, budget_only=True).allowed,
+                         "自我反思不能越过程序保留额")
+        self.assertTrue(gate.check(PURPOSE_SCHEDULE, budget_only=True).allowed,
+                        "保留额仍然留给日程")
+        gate.consume(PURPOSE_SCHEDULE)
+        self.assertFalse(gate.check(PURPOSE_SCHEDULE, budget_only=True).allowed,
+                         "总预算仍是硬上限")
+
     async def test_budget_exhausted_stops_schedule_until_next_day(self):
         service, _store, clock, provider, gate, wall, mono, _body, log = _build(
             llm_daily_call_budget=1,

@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 from humanoid.config import HumanoidConfig
 from humanoid.data.cities import DEFAULT_CITY_PLACEHOLDER
-from humanoid.llm import LLMGateway, ProviderResolver
+from humanoid.llm import CallGate, LLMGateway, ProviderResolver, PURPOSE_MOOD
 from humanoid.services.energy import EnergyService, describe_energy
 from humanoid.services.mood import Delta, MoodService, local_delta
 from humanoid.services.social import SocialEnergyService
@@ -406,6 +406,31 @@ class MoodTest(unittest.IsolatedAsyncioTestCase):
         delta = await service.update_from_message("1", "你好棒", 80.0, 8)
         self.assertIsNotNone(delta)
         self.assertIn("情绪分析失败", log.text("warning"))
+
+    async def test_budget_exhausted_skips_mood_before_provider(self):
+        provider = FakeProvider(
+            "p", reply='{"affection_delta": 5, "libido_delta": 0, "aggression_delta": 0}'
+        )
+        service, _, log = self.build(
+            cfg(
+                mood_use_llm_for_delta=True,
+                mood_provider_name="p",
+                mood_llm_interval_messages=1,
+                llm_daily_call_budget=1,
+            ),
+            [provider],
+        )
+        gate = CallGate(lambda: self.conf, log, wall_clock=lambda: self.time_value)
+        gate.consume(PURPOSE_MOOD)
+        service._gateway._gate = gate
+        service.profile("1")["last_interaction"] = self.time_value
+        delta = await service.update_from_message("1", "今天天气不错", 80.0, 8)
+        self.assertIsNotNone(delta, "预算用完仍要有本地情绪变化")
+        self.assertEqual(provider.calls, 0, "预算用完不该再调情绪模型")
+        self.assertNotIn("情绪分析失败", log.text("warning"),
+                         "预算拦截不该刷失败警告")
+        self.assertIn("今日预算已用完", log.text("info"),
+                      "预算拦截每天只记一次，方便诊断")
 
     async def test_mood_log_respects_threshold_and_limit(self):
         service, store, _ = self.build(

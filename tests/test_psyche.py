@@ -58,6 +58,8 @@ class PsycheWriterTest(unittest.TestCase):
             "u1", user_text=user_text, her_reply="我有点在意你说的随便"))
         self.assertTrue(wrote)
         self.assertEqual(len(gw.calls), 1)
+        self.assertEqual(gw.calls[0].get("purpose"), "心理记录",
+                         "心理记录要独立计费，不再混进日程额度")
         st = store.state("u1")
         self.assertIn("casual", st.concerns)
         # delta 0.3 被钳到 0.2（防单次跳变）：0.25 + 0.2 = 0.45
